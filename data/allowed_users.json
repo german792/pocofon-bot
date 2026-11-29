@@ -105,7 +105,8 @@
     "zzzzzzzetnik",
     "rxdof",
     "tafonu",
-    "burmoc"
+    "burmoc",
+    "krutoi_misyvava"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -930,6 +931,14 @@
       "username": "Tafonu",
       "name": "GB27",
       "added_at": 1795888413.308832,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "krutoi_misyvava": {
+      "user_id": 8871319864,
+      "username": "krutoi_misyvava",
+      "name": "мисювава blanklw",
+      "added_at": 1795964092.5153348,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
