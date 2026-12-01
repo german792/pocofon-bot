@@ -106,7 +106,8 @@
     "rxdof",
     "tafonu",
     "burmoc",
-    "krutoi_misyvava"
+    "krutoi_misyvava",
+    "superminecraftorg"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -939,6 +940,14 @@
       "username": "krutoi_misyvava",
       "name": "мисювава blanklw",
       "added_at": 1795964092.5153348,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "superminecraftorg": {
+      "user_id": 8286111227,
+      "username": "SuperMinecraftORG",
+      "name": "Tabyret",
+      "added_at": 1796132735.89185,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
