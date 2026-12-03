@@ -108,7 +108,8 @@
     "burmoc",
     "krutoi_misyvava",
     "superminecraftorg",
-    "kautxua"
+    "kautxua",
+    "omnibaik"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -949,6 +950,14 @@
       "username": "SuperMinecraftORG",
       "name": "Tabyret",
       "added_at": 1796132735.89185,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "omnibaik": {
+      "user_id": 7842728681,
+      "username": "Omnibaik",
+      "name": "Voidkovich",
+      "added_at": 1796334675.2859719,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
