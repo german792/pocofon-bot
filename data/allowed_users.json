@@ -109,7 +109,8 @@
     "krutoi_misyvava",
     "superminecraftorg",
     "kautxua",
-    "omnibaik"
+    "omnibaik",
+    "benviz"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -958,6 +959,14 @@
       "username": "Omnibaik",
       "name": "Voidkovich",
       "added_at": 1796334675.2859719,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "benviz": {
+      "user_id": 8524396097,
+      "username": "benviz",
+      "name": "Benviz",
+      "added_at": 1796558994.1746185,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
