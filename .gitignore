@@ -6,6 +6,7 @@
 .davinci_token
 .davinci_refresh_token
 .promptwise_cookie
+.uvera_session.json
 cookies.txt
 data/
 

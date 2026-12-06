@@ -73,6 +73,7 @@ from loremotion_client import LoreMotionClient
 from gencpu_client import GenCPUClient
 from ark_client import ArkClient
 from trycena_client import TrycenaClient
+from uvera_client import UveraClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -87,7 +88,7 @@ router.message.middleware(user_access.AccessControlMiddleware())
 router.callback_query.middleware(user_access.AccessControlMiddleware())
 
 # Marker of the code version (visible in the menu) to confirm the latest bot.py is deployed
-BUILD_ID = "poco-v15-trycena-i2v-2026-11-28"
+BUILD_ID = "poco-v16-uvera-video-2026-12-06"
 
 
 class UserInputState(StatesGroup):
@@ -827,9 +828,11 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
         # Photo Reference Row
         ref_images: List[bytes] = draft.get("ref_images", [])
         ref_count = len(ref_images)
-        ref_limit = minfo.get("ref_limit", 1)
+        ref_limit = int(minfo.get("ref_limit", 1))
         ref_mode = draft.get("ref_mode", "ref")
-        if ref_count == 0:
+        if ref_limit == 0:
+            rows.append([cameo_picker_button(draft, owner_id)])
+        elif ref_count == 0:
             rows.append([
                 cbtn(
                     f"+ Фото (до {ref_limit} шт.)",
@@ -947,7 +950,7 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
                 res_buttons.append(InlineKeyboardButton(text=label, callback_data=f"sr:{r}:{owner_id}", **btn_kwargs))
         rows.append(res_buttons)
 
-    # Ratio Row
+    # Ratio Row (wrap into rows of 4 if model supports many aspect ratios)
     if ratio_choices:
         ratio_labels = {"auto": "Авто", "16:9": "16:9", "9:16": "9:16", "1:1": "1:1"}
         ratio_buttons = []
@@ -969,7 +972,8 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
                 if is_active:
                     lbl = f"✓ {lbl}"
                 ratio_buttons.append(InlineKeyboardButton(text=lbl, callback_data=f"sa:{rat}:{owner_id}", **btn_kwargs))
-        rows.append(ratio_buttons)
+        for i in range(0, len(ratio_buttons), 4):
+            rows.append(ratio_buttons[i : i + 4])
 
     # Audio toggle for models supporting toggleable audio generation
     if minfo.get("has_audio") and not minfo.get("audio_locked"):
@@ -1303,10 +1307,12 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
 
     ref_images: List[bytes] = draft.get("ref_images", [])
     ref_count = len(ref_images)
-    ref_limit = minfo.get("ref_limit", 1)
+    ref_limit = int(minfo.get("ref_limit", 1))
     ref_mode = draft.get("ref_mode", "ref")
 
-    if ref_count > 0:
+    if ref_limit == 0:
+        ref_badge = "Только по тексту <i>(эта модель не принимает фото-референсы)</i>"
+    elif ref_count > 0:
         g_size = get_ref_grid_size(draft)
         grid_note = f" <i>(с сеткой {g_size}×{g_size})</i>" if g_size > 0 else ""
         if minfo.get("multi_ref"):
@@ -1314,6 +1320,8 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             ref_badge = f"Прикреплено: <b>{ref_count} из {ref_limit} фото</b> ({mode_str}){grid_note}"
         else:
             ref_badge = f"Прикреплено: <b>{ref_count} фото</b> (Image-to-Video){grid_note}"
+    elif minfo.get("requires_image"):
+        ref_badge = "⚠️ <b>Требуется фото</b> <i>(отправьте фото в чат перед запуском)</i>"
     else:
         ref_badge = f"По тексту <i>(отправьте фото в чат, чтобы добавить референс — до {ref_limit} шт.)</i>"
 
@@ -1603,13 +1611,13 @@ async def attach_reference_video_to_draft(
     cur_model = draft.get("model_key", DEFAULT_MODEL)
     cur_info = MODELS.get(cur_model, {})
     cur_max = max(cur_info.get("durations") or [15])
-    if wants_omni and "gemini_omni_1_2_flash" in MODELS:
-        cur_model = "gemini_omni_1_2_flash"
+    if wants_omni and "gemini_omni_video" in MODELS:
+        cur_model = "gemini_omni_video"
     elif cur_model in ("seedance_2_0_pro", "seedance_2_0_mini") or not cur_info.get("video_ref"):
-        # Use Seedance 2.5 (up to 30s) when clip > 15s or as default, else keep 2.5 or fast
+        # Use Seedance 2.5 or Seedance 2.0 Fast for video references
         if vid_dur > 15 and "seedance_2_5" in MODELS:
             cur_model = "seedance_2_5"
-        elif "seedance_2_0_fast" in MODELS and cur_model not in ("seedance_2_5", "seedance_2_5_flash"):
+        elif "seedance_2_0_fast" in MODELS and cur_model not in ("seedance_2_5", "seedance_2_0"):
             cur_model = "seedance_2_0_fast"
         elif "seedance_2_5" in MODELS:
             cur_model = "seedance_2_5"
@@ -2021,12 +2029,24 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
             parse_mode="HTML",
         )
         return
-    new_tok = raw.split()[0].strip()
-    if new_tok.startswith("wtok_"):
-        queue.gencpu_client.token = new_tok
+    tokens = raw.split()
+    first_tok = tokens[0].strip()
+    if first_tok.startswith("wtok_"):
+        queue.gencpu_client.token = first_tok
+        label = "GenCPU"
+    elif len(tokens) >= 2 and first_tok.startswith("eyJ"):
+        queue.uvera_client.update_tokens(access_token=first_tok, refresh_token=tokens[1].strip())
+        label = "Uvera (access + refresh)"
+    elif len(first_tok) == 64 and all(c in "0123456789abcdefABCDEF" for c in first_tok):
+        queue.uvera_client.update_tokens(refresh_token=first_tok)
+        label = "Uvera (refresh_token)"
+    elif first_tok.startswith("eyJ"):
+        queue.uvera_client.update_tokens(access_token=first_tok)
+        label = "Uvera (access_token)"
     else:
-        queue.loremotion_client.token = new_tok
-    await message.reply(f"{ce('check', '✅')} <b>Токен сессии успешно обновлен!</b>", parse_mode="HTML")
+        queue.loremotion_client.token = first_tok
+        label = "LoreMotion"
+    await message.reply(f"{ce('check', '✅')} <b>Токен сессии ({label}) успешно обновлён!</b>", parse_mode="HTML")
 
 
 @router.message(Command("id", "whoami", ignore_case=True, ignore_mention=True))
@@ -6036,6 +6056,15 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
             if not voice_text_of(peek):
                 await call.answer("🎵 Напишите описание трека или звукового эффекта сообщением в чат", show_alert=True)
                 return
+        elif pmode == "video":
+            m_info_peek = MODELS.get(peek.get("model_key", DEFAULT_MODEL), MODELS[DEFAULT_MODEL])
+            has_img_peek = bool(peek.get("ref_images") or peek.get("image_bytes") or draft_cameo_handles(peek, owner_id))
+            if m_info_peek.get("requires_image") and not has_img_peek:
+                await call.answer(
+                    f"📸 Для модели {m_info_peek['name']} нужно сначала прикрепить фото-референс!",
+                    show_alert=True,
+                )
+                return
 
     quota_info: Optional[Dict[str, Any]] = None
     if peek:
@@ -6096,10 +6125,13 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
     ref_images: List[bytes] = list(draft.get("ref_images") or [])
     if not ref_images and draft.get("image_bytes"):
         ref_images = [draft["image_bytes"]]
-    if model_info.get("multi_ref"):
-        ref_images = ref_images[: model_info.get("ref_limit", 30)]
+    ref_limit_cap = int(model_info.get("ref_limit", 1))
+    if ref_limit_cap <= 0:
+        ref_images = []
+    elif model_info.get("multi_ref"):
+        ref_images = ref_images[:ref_limit_cap]
     else:
-        ref_images = ref_images[:1]
+        ref_images = ref_images[: min(1, ref_limit_cap)]
 
     used_cameos: List[str] = []
     motion_orient = motion_orient_of(draft) if menu_mode == "motion" else "image"
@@ -6228,12 +6260,14 @@ async def main():
     gencpu_client = GenCPUClient()
     ark_client = ArkClient()
     trycena_client = TrycenaClient()
+    uvera_client = UveraClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
         gencpu_client=gencpu_client,
         ark_client=ark_client,
         trycena_client=trycena_client,
+        uvera_client=uvera_client,
     )
 
     dp["queue"] = queue

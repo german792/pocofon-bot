@@ -35,6 +35,8 @@ from api_client import (
     QwenImageClient,
 )
 from promptwise_client import PromptWiseClient
+from uvera_client import UveraClient
+from ark_client import ArkClient
 
 logging.basicConfig(
     level=logging.INFO,
@@ -62,6 +64,8 @@ app.add_middleware(
 )
 
 # API Clients
+uvera_client = UveraClient()
+ark_client = ArkClient()
 promptwise_client = PromptWiseClient()
 davinci_client = DaVinciClient()
 api_client = SeedanceAPIClient()
@@ -97,6 +101,10 @@ def get_auth_context(request: Request) -> Dict[str, Any]:
     return {"authenticated": False, "role": "guest", "user_id": None, "note": None}
 
 def get_client_for_backend(backend: str):
+    if backend == "uvera":
+        return uvera_client
+    if backend in ("ark_video", "ark_image", "ark_text"):
+        return ark_client
     if backend in ("promptwise", "promptwise_image", "promptwise_motion", "promptwise_voice", "promptwise_audio"):
         return promptwise_client
     if backend in ("davinci", "davinci_image", "davinci_voice", "davinci_music"):
@@ -179,7 +187,21 @@ async def process_web_generation(
         task["progress"] = 20
 
         sub_task_id = None
-        if backend == "promptwise":
+        if backend == "uvera":
+            prepared_refs = [
+                image_utils.prepare_user_image(b, ratio or "16:9") for b in prepared_images if b
+            ]
+            sub_task_id = await uvera_client.create_video_task(
+                model_info=model_info,
+                prompt=prompt,
+                duration=duration,
+                resolution=resolution,
+                ratio=ratio,
+                generate_audio=generate_audio,
+                ref_images=prepared_refs,
+                ref_video=ref_video if model_info.get("video_ref") else None,
+            )
+        elif backend == "promptwise":
             prepared_refs = [
                 image_utils.prepare_user_image(b, ratio or "16:9") for b in prepared_images if b
             ]
