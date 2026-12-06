@@ -110,7 +110,8 @@
     "superminecraftorg",
     "kautxua",
     "omnibaik",
-    "benviz"
+    "benviz",
+    "omni1flash"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -967,6 +968,14 @@
       "username": "benviz",
       "name": "Benviz",
       "added_at": 1796558994.1746185,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "omni1flash": {
+      "user_id": 7842728681,
+      "username": "Omni1flash",
+      "name": "Voidkovich",
+      "added_at": 1796563242.855132,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
