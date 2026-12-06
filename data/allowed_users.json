@@ -112,7 +112,8 @@
     "omnibaik",
     "benviz",
     "omni1flash",
-    "kotost_v_tt"
+    "kotost_v_tt",
+    "numbixlw"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -977,6 +978,22 @@
       "username": "Omni1flash",
       "name": "Voidkovich",
       "added_at": 1796563242.855132,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "numbixlw": {
+      "user_id": 8871319864,
+      "username": "numbixlw",
+      "name": "last",
+      "added_at": 1796572929.0318766,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "kotost_v_tt": {
+      "user_id": 8240079379,
+      "username": "Kotost_v_tt",
+      "name": "Котость_в тт другой",
+      "added_at": 1796574054.0966094,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
