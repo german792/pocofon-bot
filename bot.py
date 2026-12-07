@@ -88,7 +88,7 @@ router.message.middleware(user_access.AccessControlMiddleware())
 router.callback_query.middleware(user_access.AccessControlMiddleware())
 
 # Marker of the code version (visible in the menu) to confirm the latest bot.py is deployed
-BUILD_ID = "poco-v18-uvera-noqueue-2026-12-07"
+BUILD_ID = "poco-v19-seedance25-vref-2026-12-08"
 
 
 class UserInputState(StatesGroup):
@@ -1646,13 +1646,13 @@ async def attach_reference_video_to_draft(
     if wants_omni and "gemini_omni_video" in MODELS:
         cur_model = "gemini_omni_video"
     elif not cur_info.get("video_ref"):
-        # Auto-select a fast native video-reference model (prefer Seedance 2.0 Fast or MiniMax H3)
-        if "seedance_2_0_fast" in MODELS:
+        # Auto-select Seedance 2.5 for video references (fallback to Seedance 2.0 Fast / MiniMax H3)
+        if "seedance_2_5" in MODELS:
+            cur_model = "seedance_2_5"
+        elif "seedance_2_0_fast" in MODELS:
             cur_model = "seedance_2_0_fast"
         elif "minimax_h3" in MODELS:
             cur_model = "minimax_h3"
-        elif "seedance_2_5" in MODELS:
-            cur_model = "seedance_2_5"
     elif vid_dur > cur_max and "seedance_2_5" in MODELS:
         # Never silently chop a 16-30s video to 15s when a 30s Seedance 2.5 engine is available
         cur_model = "seedance_2_5"

@@ -1208,6 +1208,7 @@ class GenerationQueue:
         poll_count = 0
         pw_retried_same = False
         pw_retried_fallback = False
+        uvera_retried_same = False
         uvera_tried_keys = {job.model_key}
 
         client = self._get_client_for_backend(backend)
@@ -1275,10 +1276,43 @@ class GenerationQueue:
                         "504",
                     )
                 ):
+                    # First retry the same model once (e.g. Seedance 2.5) in case Uvera's upstream key pool hit an inactive key
+                    if not uvera_retried_same:
+                        uvera_retried_same = True
+                        logger.warning(
+                            f"Uvera upstream error on {model_info['name']} ({err_str[:120]}), retrying {model_info['name']} once..."
+                        )
+                        try:
+                            await self._update_status(
+                                job,
+                                self._format_progress_message(
+                                    job,
+                                    pct=15,
+                                    elapsed=elapsed,
+                                    stage=f"Повторный запуск {model_info['name']} на другом слоте сервера...",
+                                ),
+                            )
+                            prepared_refs = [
+                                image_utils.prepare_user_image(b, job.ratio or "16:9") for b in all_refs if b
+                            ]
+                            task_id = await self.uvera_client.create_video_task(
+                                model_info=model_info,
+                                prompt=job.prompt,
+                                duration=job.duration if job.duration > 0 else 5,
+                                resolution=job.resolution,
+                                ratio=job.ratio,
+                                generate_audio=job.generate_audio,
+                                ref_images=prepared_refs,
+                                ref_video=job.ref_video if model_info.get("video_ref") else None,
+                            )
+                            continue
+                        except Exception as retry_err:
+                            logger.warning(f"Uvera same-model retry on {job.model_key} failed: {retry_err}")
+
                     if job.ref_video:
-                        candidates = ["minimax_h3", "seedance_2_0_fast", "minimax_h3_highspeed"]
+                        candidates = ["seedance_2_0", "seedance_2_0_fast", "minimax_h3", "minimax_h3_highspeed"]
                     else:
-                        candidates = ["seedance_2_0_fast", "kling_4_0", "minimax_h3"]
+                        candidates = ["seedance_2_0", "seedance_2_0_fast", "kling_4_0", "minimax_h3"]
                     fb_key = next((k for k in candidates if k in MODELS and k not in uvera_tried_keys), None)
                     if fb_key:
                         uvera_tried_keys.add(fb_key)
