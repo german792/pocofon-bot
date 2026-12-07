@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -657,27 +658,20 @@ class UveraClient:
             "generate_audio": bool(generate_audio),
             "model": model_id,
             "watermark": bool(watermark),
-            "render_session_id": None,
+            "render_session_id": str(uuid.uuid4()),
         }
 
-        async def _submit_with_queue_wait(body: Dict[str, Any]) -> Dict[str, Any]:
-            """Submit task; if Uvera reports 10004 (another task in progress), wait and retry."""
-            max_wait_attempts = 45  # ~6 minutes
-            for attempt in range(max_wait_attempts):
+        async def _submit_direct(body: Dict[str, Any]) -> Dict[str, Any]:
+            """Submit task directly without queueing (fresh render_session_id per task)."""
+            res_json = await self._request_json("POST", "/web/generation/video", json_body=body, timeout=60.0)
+            if res_json.get("code") == 10004:
+                # One quick retry with a fresh render_session_id in case of transient session lock
+                await asyncio.sleep(2.0)
+                body["render_session_id"] = str(uuid.uuid4())
                 res_json = await self._request_json("POST", "/web/generation/video", json_body=body, timeout=60.0)
-                if res_json.get("code") != 10004:
-                    return res_json
-                if attempt == 0 or attempt % 2 == 0:
-                    logger.info(f"[uvera] Account busy (10004), waiting for previous task ({attempt + 1}/{max_wait_attempts})...")
-                    if status_cb:
-                        try:
-                            await status_cb(f"Очередь на сервере (ждём завершения предыдущего видео)...")
-                        except Exception:
-                            pass
-                await asyncio.sleep(8.0)
-            return await self._request_json("POST", "/web/generation/video", json_body=body, timeout=60.0)
+            return res_json
 
-        resp_data = await _submit_with_queue_wait(payload)
+        resp_data = await _submit_direct(payload)
 
         # Retry without audio if blocked by audio safety/copyright (mirrors Uvera frontend behavior)
         if resp_data.get("code") != 0 and payload["generate_audio"]:
@@ -685,7 +679,8 @@ class UveraClient:
             if any(k in err_msg for k in ("audio", "copyright", "voice", "sound", "音频")):
                 logger.warning(f"[uvera] Audio rejected for {model_id}, retrying with generate_audio=False...")
                 payload["generate_audio"] = False
-                resp_data = await _submit_with_queue_wait(payload)
+                payload["render_session_id"] = str(uuid.uuid4())
+                resp_data = await _submit_direct(payload)
 
         # Retry with watermark=True if tier does not allow watermark=False
         if resp_data.get("code") != 0 and not payload["watermark"]:
@@ -693,7 +688,8 @@ class UveraClient:
             if any(k in err_msg for k in ("watermark", "tier", "upgrade", "水印")):
                 logger.warning(f"[uvera] watermark=False rejected for {model_id}, retrying with watermark=True...")
                 payload["watermark"] = True
-                resp_data = await _submit_with_queue_wait(payload)
+                payload["render_session_id"] = str(uuid.uuid4())
+                resp_data = await _submit_direct(payload)
 
         # Only retry video-only if backend specifically rejected combining image_urls + video_url
         # (never drop image_urls on 10004 busy, 50001 credits, 40024 moderation, or 20001/20002 auth)
@@ -704,7 +700,8 @@ class UveraClient:
         ):
             logger.warning(f"[uvera] Combined image_urls + video_url rejected ({resp_data.get('msg')}), retrying video_url only...")
             payload["image_urls"] = None
-            resp_data = await _submit_with_queue_wait(payload)
+            payload["render_session_id"] = str(uuid.uuid4())
+            resp_data = await _submit_direct(payload)
 
         if resp_data.get("code") != 0:
             raise RuntimeError(_translate_uvera_error(resp_data.get("code"), str(resp_data.get("msg") or "")))
@@ -748,9 +745,9 @@ class UveraClient:
             return {"status": "failed", "error": err}
 
         if st in ("pending", "queued"):
-            return {"status": "queued", "progress": 0.1}
+            return {"status": "queued", "progress": None}
 
-        return {"status": "processing", "progress": 0.5}
+        return {"status": "processing", "progress": None}
 
     async def download_video(self, url_or_path: str) -> bytes:
         full_url = self.get_full_url(url_or_path)

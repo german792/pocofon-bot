@@ -134,16 +134,16 @@ def _result_keyboard(user_id: int, kind: str = "video", extra_rows=None) -> Inli
 
 def estimate_progress(elapsed: int, duration: int, status: str, server_progress: Optional[float] = None) -> int:
     """Calculate smooth estimated progress percentage based on elapsed seconds and server progress."""
-    if status == "queued":
+    if status == "queued" and elapsed <= 12:
         return min(10, max(2, elapsed // 2))
-    target_sec = 85 + (max(5, duration) - 5) * 4
+    target_sec = 140 + max(0, max(5, duration) - 5) * 10
     if elapsed <= target_sec * 0.85:
         pct = int((elapsed / (target_sec * 0.85)) * 85)
-        est = max(5, min(85, pct))
+        est = max(6, min(85, pct))
     else:
         overtime = elapsed - target_sec * 0.85
-        extra = int(13 * (1 - 1 / (1 + overtime / 30.0)))
-        est = min(98, 85 + extra)
+        extra = int(12 * (1 - 1 / (1 + overtime / 90.0)))
+        est = min(97, 85 + extra)
 
     if server_progress is not None and server_progress > 0:
         srv_pct = min(98, int(server_progress * 100))
@@ -1208,6 +1208,7 @@ class GenerationQueue:
         poll_count = 0
         pw_retried_same = False
         pw_retried_fallback = False
+        uvera_tried_keys = {job.model_key}
 
         client = self._get_client_for_backend(backend)
         poll_sleep = (
@@ -1260,6 +1261,61 @@ class GenerationQueue:
             elif status in ("failed", "error", "cancelled"):
                 err_str = str(task_info.get("error", "Неизвестная ошибка"))
                 logger.warning(f"Task {task_id} failed on {backend} ({model_info['name']}): {err_str}")
+                err_low = err_str.lower()
+                if backend == "uvera" and any(
+                    k in err_low
+                    for k in (
+                        "authenticationerror",
+                        "api key status is not active",
+                        "service error",
+                        "temporarily unavailable",
+                        "service unavailable",
+                        "502",
+                        "503",
+                        "504",
+                    )
+                ):
+                    if job.ref_video:
+                        candidates = ["minimax_h3", "seedance_2_0_fast", "minimax_h3_highspeed"]
+                    else:
+                        candidates = ["seedance_2_0_fast", "kling_4_0", "minimax_h3"]
+                    fb_key = next((k for k in candidates if k in MODELS and k not in uvera_tried_keys), None)
+                    if fb_key:
+                        uvera_tried_keys.add(fb_key)
+                        fb_info = MODELS[fb_key]
+                        logger.warning(
+                            f"Uvera upstream error on {model_info['name']} ({err_str[:120]}), "
+                            f"falling back to {fb_info['name']}..."
+                        )
+                        try:
+                            await self._update_status(
+                                job,
+                                self._format_progress_message(
+                                    job,
+                                    pct=15,
+                                    elapsed=elapsed,
+                                    stage=f"Сервер {model_info['name']} недоступен, переключаю на {fb_info['name']}...",
+                                ),
+                            )
+                            prepared_refs = [
+                                image_utils.prepare_user_image(b, job.ratio or "16:9") for b in all_refs if b
+                            ]
+                            task_id = await self.uvera_client.create_video_task(
+                                model_info=fb_info,
+                                prompt=job.prompt,
+                                duration=job.duration if job.duration > 0 else 5,
+                                resolution=job.resolution,
+                                ratio=job.ratio,
+                                generate_audio=job.generate_audio,
+                                ref_images=prepared_refs,
+                                ref_video=job.ref_video if fb_info.get("video_ref") else None,
+                            )
+                            model_info = fb_info
+                            job.model_key = fb_key
+                            continue
+                        except Exception as fb_err:
+                            logger.warning(f"Uvera fallback to {fb_key} failed: {fb_err}")
+
                 if backend == "promptwise" and any(
                     k in err_str.lower()
                     for k in ("temporarily unavailable", "service unavailable", "overloaded", "502", "503", "504", "timed out")
@@ -1370,7 +1426,7 @@ class GenerationQueue:
                     stage = task_info.get("stage", f"{'Генерация звукового эффекта' if is_sfx else 'Генерация музыки'} ({model_info['name']})...")
                 else:
                     pct = estimate_progress(elapsed, job.duration, status, srv_progress)
-                    if status == "queued":
+                    if status == "queued" and elapsed <= 18:
                         stage = "Запуск на сервере..."
                     elif pct < 35:
                         stage = "Анализ сцены и генерация начальных кадров..."
