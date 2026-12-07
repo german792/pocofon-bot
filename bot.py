@@ -88,7 +88,7 @@ router.message.middleware(user_access.AccessControlMiddleware())
 router.callback_query.middleware(user_access.AccessControlMiddleware())
 
 # Marker of the code version (visible in the menu) to confirm the latest bot.py is deployed
-BUILD_ID = "poco-v16-uvera-video-2026-12-06"
+BUILD_ID = "poco-v17-uvera-vref-2026-12-07"
 
 
 class UserInputState(StatesGroup):
@@ -745,9 +745,7 @@ def align_draft_to_model(
     cur_model = draft.get("model_key", DEFAULT_MODEL)
     ratio_choices = (
         ["auto"] + allowed_ratios
-        if allowed_ratios and draft.get("ref_video") and cur_model in (
-            "seedance_2_5", "seedance_2_5_flash", "seedance_2_0_pro", "seedance_2_0_fast", "seedance_2_0_mini"
-        )
+        if allowed_ratios and draft.get("ref_video") and minfo.get("video_ref")
         else allowed_ratios
     )
     if ratio_choices:
@@ -994,6 +992,18 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
     ])
     rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
 
+    # If user attached a reference video but selected a model without native video_ref, offer 1-click switch
+    if draft.get("ref_video") and not minfo.get("video_ref") and "seedance_2_5" in MODELS:
+        rows.append([
+            cbtn(
+                "Переключить на Seedance 2.5 (видео-реф)",
+                callback_data=f"sm:seedance_2_5:{owner_id}",
+                icon_key="console",
+                fallback_emoji="🎞",
+                style="primary",
+            )
+        ])
+
     # Action row
     cost = calculate_credit_cost(cur_model, dur, res, generate_audio=audio)
     btn_text = f"Сгенерировать видео (~{cost} кр.)" if cost > 0 else "Сгенерировать видео"
@@ -1074,6 +1084,18 @@ def build_image_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
         ratio_buttons.append(InlineKeyboardButton(text=lbl, callback_data=f"sia:{rat}:{owner_id}", **btn_kwargs))
     rows.append(ratio_buttons)
     rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
+
+    # If user attached a reference video but selected a model without native video_ref, offer 1-click switch
+    if draft.get("ref_video") and not minfo.get("video_ref") and "seedance_2_5" in MODELS:
+        rows.append([
+            cbtn(
+                "Переключить на Seedance 2.5 (видео-реф)",
+                callback_data=f"sm:seedance_2_5:{owner_id}",
+                icon_key="console",
+                fallback_emoji="🎞",
+                style="primary",
+            )
+        ])
 
     # Action row
     cost = calculate_credit_cost(cur_model, 1, res)
@@ -1337,7 +1359,17 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             rv_meta_parts.append(rv_rat)
         rv_meta = f" ({' · '.join(rv_meta_parts)})" if rv_meta_parts else ""
         rv_grid_note = f" <i>(сетка {rv_g}×{rv_g})</i>" if rv_g > 0 else ""
-        video_line = f"{ce('console', '🎞')} <b>Видео-референс:</b> прикреплён{rv_meta}{rv_grid_note} {ce('check', '✅')}\n"
+        if minfo.get("video_ref"):
+            video_line = (
+                f"{ce('console', '🎞')} <b>Видео-референс:</b> прикреплён{rv_meta}{rv_grid_note} "
+                f"{ce('check', '✅')} <i>(@Video1)</i>\n"
+            )
+        else:
+            video_line = (
+                f"{ce('warn', '⚠️')} <b>Видео-референс:</b> прикреплён{rv_meta}{rv_grid_note}, "
+                f"но <b>{minfo['name']}</b> не поддерживает видео-реф "
+                f"<i>(выберите Seedance 2.5 / 2.0 / Fast или MiniMax H3)</i>\n"
+            )
     else:
         video_line = ""
     audio_ref_line = f"{ce('mega', '🎵')} <b>Аудио-референс:</b> прикреплен к видео {ce('check', '✅')}\n" if draft.get("audio_bytes") else ""
@@ -1613,14 +1645,14 @@ async def attach_reference_video_to_draft(
     cur_max = max(cur_info.get("durations") or [15])
     if wants_omni and "gemini_omni_video" in MODELS:
         cur_model = "gemini_omni_video"
-    elif cur_model in ("seedance_2_0_pro", "seedance_2_0_mini") or not cur_info.get("video_ref"):
-        # Use Seedance 2.5 or Seedance 2.0 Fast for video references
-        if vid_dur > 15 and "seedance_2_5" in MODELS:
+    elif not cur_info.get("video_ref"):
+        # Auto-select a native video-reference model (prefer Seedance 2.5, fallback to Seedance 2.0 Fast)
+        if "seedance_2_5" in MODELS:
             cur_model = "seedance_2_5"
-        elif "seedance_2_0_fast" in MODELS and cur_model not in ("seedance_2_5", "seedance_2_0"):
+        elif "seedance_2_0_fast" in MODELS:
             cur_model = "seedance_2_0_fast"
-        elif "seedance_2_5" in MODELS:
-            cur_model = "seedance_2_5"
+        elif "seedance_2_0" in MODELS:
+            cur_model = "seedance_2_0"
     elif vid_dur > cur_max and "seedance_2_5" in MODELS:
         # Never silently chop a 16-30s video to 15s when a 30s Seedance 2.5 engine is available
         cur_model = "seedance_2_5"
@@ -2778,23 +2810,25 @@ async def handle_video_reference(message: Message, bot: Bot, state: FSMContext):
     cur_model = draft.get("model_key", DEFAULT_MODEL)
     minfo_v = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
 
-    is_seedance = cur_model.startswith("s2_")
-    min_ref_clip = 2 if is_seedance else (1 if cur_model in ("gemini_omni_1_2_flash", "gemini_omni_1_1_flash") else 0)
-    ref_tag = " (@Video1)" if is_seedance else ""
-    info_parts = [f"• {ce('console', '🎞')} Видео-референс прикреплен к задаче{ref_tag} · модель: <b>{minfo_v['name']}</b>"]
+    is_vref_model = bool(minfo_v.get("video_ref"))
+    min_ref_clip = 2 if is_vref_model else 0
+    ref_tag = " (@Video1)" if is_vref_model else ""
+    info_parts = [f"• {ce('console', '🎞')} Видео-референс прикреплён к задаче{ref_tag} · модель: <b>{minfo_v['name']}</b>"]
     if vid_dur > 0:
         meta_str = f"{vid_dur}с"
         if vid_ratio:
             meta_str += f", {vid_ratio}"
         info_parts.append(f"• {ce('uhd', '📐')} Параметры видео (автоопределены): <b>{meta_str}</b>")
         if min_ref_clip and vid_dur < min_ref_clip:
-            info_parts.append(f"• {ce('load_gears', '⚙️')} Короткое видео (<{min_ref_clip}с) будет автоматически адаптировано для {minfo_v['name']}")
-        elif vid_dur > max_d:
-            info_parts.append(f"• {ce('bolt', '✂️')} Для {minfo_v['name']} будут использованы первые {max_d}с (для до {30}с выберите Seedance 2.5)")
+            info_parts.append(f"• {ce('load_gears', '⚙️')} Короткое видео (&lt;{min_ref_clip}с) будет автоматически дополнено до {min_ref_clip}с")
+        elif vid_dur > 15:
+            info_parts.append(f"• {ce('bolt', '✂️')} Видео длиннее 15с будет автоматически подрезано до 15с для {minfo_v['name']}")
     if draft.get("ref_images"):
-        info_parts.append(f"• {ce('pin', '🧑')} Референс-фото прикреплено ({len(draft['ref_images'])} шт.)")
+        info_parts.append(f"• {ce('pin', '🧑')} Референс-фото прикреплено ({len(draft['ref_images'])} шт., @Image1)")
     if has_vid_audio:
         info_parts.append(f"• {ce('mega', '🎵')} Извлечена звуковая дорожка из видео")
+    if is_vref_model:
+        info_parts.append(f"• {ce('idea', '💡')} В промпте можно ссылаться на <code>@Video1</code> и <code>@Image1</code>")
     hint_text = "\n".join(info_parts)
     try:
         await message.reply(
@@ -5542,7 +5576,8 @@ async def on_clear_video_ref(call: CallbackQuery):
 @router.callback_query(F.data.startswith("video_hint:"))
 async def on_video_hint(call: CallbackQuery):
     await call.answer(
-        "🎞 Отправьте видеоролик (до 20 МБ) в чат — он прикрепится как референс к вашему видео!",
+        "🎞 Отправьте видео, кружочек или GIF (до 20 МБ, 2–15с) в чат — оно прикрепится как видео-референс (@Video1)!\n"
+        "Поддерживают: Seedance 2.5 / 2.0 / Fast и MiniMax H3 / Fast / Lite / Highspeed.",
         show_alert=True,
     )
 

@@ -13,11 +13,13 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -53,6 +55,154 @@ def _detect_video_mime(data: bytes) -> str:
     if len(data) >= 12 and data[4:8] == b"ftyp" and b"qt  " in data[8:16]:
         return "video/quicktime"
     return "video/mp4"
+
+
+async def prepare_reference_video(
+    video_bytes: bytes,
+    max_sec: float = 15.0,
+    min_sec: float = 2.0,
+    max_dim: int = 1280,
+) -> Tuple[bytes, str]:
+    """Normalize a Telegram reference video for Uvera (MP4 H.264/AAC, yuv420p, 2s..15s, <=1280px).
+    Returns (processed_bytes, content_type).
+    """
+    if not video_bytes:
+        return video_bytes, "video/mp4"
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="uvera_vref_"))
+    in_path = tmp_dir / "in_ref"
+    out_path = tmp_dir / "out_ref.mp4"
+    try:
+        in_path.write_bytes(video_bytes)
+        # Probe stream metadata
+        dur = 0.0
+        codec = ""
+        pix_fmt = ""
+        vw = 0
+        vh = 0
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ffprobe", "-v", "error",
+                "-select_streams", "v:0",
+                "-show_entries", "stream=codec_name,pix_fmt,width,height,duration",
+                "-show_entries", "format=duration",
+                "-of", "json",
+                str(in_path),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=15.0)
+            if proc.returncode == 0 and stdout:
+                info = json.loads(stdout.decode("utf-8", "ignore"))
+                streams = info.get("streams") or []
+                if streams and isinstance(streams[0], dict):
+                    st0 = streams[0]
+                    codec = str(st0.get("codec_name") or "").lower()
+                    pix_fmt = str(st0.get("pix_fmt") or "").lower()
+                    vw = int(st0.get("width") or 0)
+                    vh = int(st0.get("height") or 0)
+                    try:
+                        dur = float(st0.get("duration") or 0.0)
+                    except (TypeError, ValueError):
+                        pass
+                if dur <= 0:
+                    try:
+                        dur = float((info.get("format") or {}).get("duration") or 0.0)
+                    except (TypeError, ValueError):
+                        pass
+        except Exception as probe_err:
+            logger.debug(f"[uvera] ffprobe ref_video warning: {probe_err}")
+
+        is_mp4 = _detect_video_mime(video_bytes) == "video/mp4"
+        already_clean = (
+            is_mp4
+            and codec == "h264"
+            and pix_fmt == "yuv420p"
+            and (min_sec <= dur <= max_sec)
+            and (vw > 0 and vh > 0 and max(vw, vh) <= max_dim)
+            and len(video_bytes) <= 25 * 1024 * 1024
+        )
+        if already_clean:
+            return video_bytes, "video/mp4"
+
+        vf_parts: List[str] = []
+        if vw > max_dim or vh > max_dim:
+            vf_parts.append(
+                f"scale='if(gte(iw,ih),min({max_dim},iw),-2)':'if(gte(iw,ih),-2,min({max_dim},ih))'"
+            )
+        vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        if 0 < dur < min_sec:
+            pad_sec = round(min_sec - dur + 0.15, 2)
+            vf_parts.append(f"tpad=stop_mode=clone:stop_duration={pad_sec}")
+        vf_parts.append("format=yuv420p")
+
+        cmd = [
+            "ffmpeg", "-y", "-v", "error",
+            "-i", str(in_path),
+        ]
+        if dur > max_sec or dur <= 0:
+            cmd.extend(["-t", f"{max_sec:.2f}"])
+        cmd.extend([
+            "-vf", ",".join(vf_parts),
+            "-map", "0:v:0",
+            "-map", "0:a:0?",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "22",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-movflags", "+faststart",
+            str(out_path),
+        ])
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=90.0)
+        if proc.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
+            norm = out_path.read_bytes()
+            logger.info(
+                f"[uvera] Normalized ref_video ({codec or '?'}, {dur:.1f}s, {len(video_bytes)}B) "
+                f"-> h264 MP4 ({len(norm)}B)"
+            )
+            return norm, "video/mp4"
+        logger.warning(f"[uvera] ref_video normalize failed (rc={proc.returncode}): {stderr.decode('utf-8', 'ignore')[-200:]}")
+    except Exception as exc:
+        logger.warning(f"[uvera] ref_video prepare error: {exc}")
+    finally:
+        for p in (in_path, out_path):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+        try:
+            tmp_dir.rmdir()
+        except Exception:
+            pass
+    return video_bytes, _detect_video_mime(video_bytes)
+
+
+def _format_uvera_ref_prompt(prompt: str, image_count: int, has_video: bool) -> str:
+    """Normalize @Video1 / @Image1 mentions to Uvera's [@Video1] / [@Image1] syntax."""
+    text = (prompt or "").strip()
+    if not text:
+        text = "Follow [@Video1]" if has_video else "Cinematic video"
+
+    # Convert bare @Video1 / @video -> [@Video1] (without double-wrapping [@Video1])
+    text = re.sub(r"(?<!\[)@video(\d+)\b", lambda m: f"[@Video{m.group(1)}]", text, flags=re.I)
+    text = re.sub(r"(?<!\[)@video\b", "[@Video1]", text, flags=re.I)
+    text = re.sub(r"(?<!\[)@image(\d+)\b", lambda m: f"[@Image{m.group(1)}]", text, flags=re.I)
+    text = re.sub(r"(?<!\[)@image\b", "[@Image1]", text, flags=re.I)
+
+    if has_video and "[@Video1]" not in text:
+        if image_count > 0 and "[@Image1]" not in text:
+            img_tags = ", ".join(f"[@Image{i}]" for i in range(1, min(image_count, 9) + 1))
+            text = f"Use {img_tags} as visual/character reference and [@Video1] as motion/video reference. {text}"
+        else:
+            text = f"Use [@Video1] as the video reference. {text}"
+    return text
 
 
 def _translate_uvera_error(code: Any, msg: str) -> str:
@@ -303,13 +453,19 @@ class UveraClient:
                         pass
                     if resp.status_code < 400 and isinstance(body, dict) and body.get("code") == 0:
                         data = body.get("data") or {}
+                        body_updated = False
                         if isinstance(data, dict):
-                            if data.get("access_token"):
-                                self.access_token = str(data["access_token"]).strip()
-                            if data.get("refresh_token"):
-                                self.refresh_token = str(data["refresh_token"]).strip()
-                            self._save_tokens()
-                        if got_cookies or self.access_token:
+                            at_body = str(data.get("access_token") or "").strip()
+                            rt_body = str(data.get("refresh_token") or "").strip()
+                            if at_body and at_body != self.access_token:
+                                self.access_token = at_body
+                                body_updated = True
+                            if rt_body and rt_body != self.refresh_token:
+                                self.refresh_token = rt_body
+                                body_updated = True
+                            if body_updated:
+                                self._save_tokens()
+                        if got_cookies or body_updated or self.access_token:
                             logger.info("[uvera] Refreshed session cookies successfully.")
                             return
 
@@ -439,6 +595,7 @@ class UveraClient:
         ref_images: Optional[List[bytes]] = None,
         ref_video: Optional[bytes] = None,
         watermark: bool = False,
+        status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
         """Submit POST /web/generation/video and return task_id."""
         model_id = str(model_info.get("api_id") or "seedance-2-fast")
@@ -464,6 +621,11 @@ class UveraClient:
 
         uploaded_images: List[str] = []
         if imgs and max_refs > 0:
+            if status_cb:
+                try:
+                    await status_cb(f"Загрузка фото-референсов ({min(len(imgs), max_refs)} шт.)...")
+                except Exception:
+                    pass
             for img_bytes in imgs[:max_refs]:
                 mime = _detect_image_mime(img_bytes)
                 url = await self.upload_reference_asset(img_bytes, content_type=mime)
@@ -471,11 +633,22 @@ class UveraClient:
 
         uploaded_video: Optional[str] = None
         if ref_video and model_info.get("video_ref"):
-            vmime = _detect_video_mime(ref_video)
-            uploaded_video = await self.upload_reference_asset(ref_video, content_type=vmime)
+            if status_cb:
+                try:
+                    await status_cb("Подготовка и загрузка видео-референса...")
+                except Exception:
+                    pass
+            norm_video, vmime = await prepare_reference_video(ref_video, max_sec=15.0, min_sec=2.0)
+            uploaded_video = await self.upload_reference_asset(norm_video, content_type=vmime)
+
+        final_prompt = _format_uvera_ref_prompt(
+            prompt=prompt,
+            image_count=len(uploaded_images),
+            has_video=bool(uploaded_video),
+        )
 
         payload: Dict[str, Any] = {
-            "prompt": (prompt or "").strip(),
+            "prompt": final_prompt,
             "image_urls": uploaded_images if uploaded_images else None,
             "video_url": uploaded_video,
             "duration": dur,
@@ -487,7 +660,24 @@ class UveraClient:
             "render_session_id": None,
         }
 
-        resp_data = await self._request_json("POST", "/web/generation/video", json_body=payload, timeout=60.0)
+        async def _submit_with_queue_wait(body: Dict[str, Any]) -> Dict[str, Any]:
+            """Submit task; if Uvera reports 10004 (another task in progress), wait and retry."""
+            max_wait_attempts = 45  # ~6 minutes
+            for attempt in range(max_wait_attempts):
+                res_json = await self._request_json("POST", "/web/generation/video", json_body=body, timeout=60.0)
+                if res_json.get("code") != 10004:
+                    return res_json
+                if attempt == 0 or attempt % 2 == 0:
+                    logger.info(f"[uvera] Account busy (10004), waiting for previous task ({attempt + 1}/{max_wait_attempts})...")
+                    if status_cb:
+                        try:
+                            await status_cb(f"Очередь на сервере (ждём завершения предыдущего видео)...")
+                        except Exception:
+                            pass
+                await asyncio.sleep(8.0)
+            return await self._request_json("POST", "/web/generation/video", json_body=body, timeout=60.0)
+
+        resp_data = await _submit_with_queue_wait(payload)
 
         # Retry without audio if blocked by audio safety/copyright (mirrors Uvera frontend behavior)
         if resp_data.get("code") != 0 and payload["generate_audio"]:
@@ -495,7 +685,7 @@ class UveraClient:
             if any(k in err_msg for k in ("audio", "copyright", "voice", "sound", "音频")):
                 logger.warning(f"[uvera] Audio rejected for {model_id}, retrying with generate_audio=False...")
                 payload["generate_audio"] = False
-                resp_data = await self._request_json("POST", "/web/generation/video", json_body=payload, timeout=60.0)
+                resp_data = await _submit_with_queue_wait(payload)
 
         # Retry with watermark=True if tier does not allow watermark=False
         if resp_data.get("code") != 0 and not payload["watermark"]:
@@ -503,13 +693,18 @@ class UveraClient:
             if any(k in err_msg for k in ("watermark", "tier", "upgrade", "水印")):
                 logger.warning(f"[uvera] watermark=False rejected for {model_id}, retrying with watermark=True...")
                 payload["watermark"] = True
-                resp_data = await self._request_json("POST", "/web/generation/video", json_body=payload, timeout=60.0)
+                resp_data = await _submit_with_queue_wait(payload)
 
-        # If both video_url and image_urls were supplied and backend rejected combination, retry video-only
-        if resp_data.get("code") != 0 and payload.get("video_url") and payload.get("image_urls"):
+        # Only retry video-only if backend specifically rejected combining image_urls + video_url
+        # (never drop image_urls on 10004 busy, 50001 credits, 40024 moderation, or 20001/20002 auth)
+        if (
+            resp_data.get("code") not in (0, 10004, 50001, 40024, 20001, 20002)
+            and payload.get("video_url")
+            and payload.get("image_urls")
+        ):
             logger.warning(f"[uvera] Combined image_urls + video_url rejected ({resp_data.get('msg')}), retrying video_url only...")
             payload["image_urls"] = None
-            resp_data = await self._request_json("POST", "/web/generation/video", json_body=payload, timeout=60.0)
+            resp_data = await _submit_with_queue_wait(payload)
 
         if resp_data.get("code") != 0:
             raise RuntimeError(_translate_uvera_error(resp_data.get("code"), str(resp_data.get("msg") or "")))

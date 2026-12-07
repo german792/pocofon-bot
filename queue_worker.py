@@ -332,6 +332,8 @@ class GenerationQueue:
                 chips.append(f"{ce('mega', '🔊')} звук" if job.generate_audio else f"{ce('ban', '🔇')} без звука")
         if ref_count > 0:
             chips.append(f"{ce('pin', '📎')} {ref_count}")
+        if job.ref_video:
+            chips.append(f"{ce('console', '🎞')} видео-реф")
         if cost > 0:
             chips.append(f"{ce('card', '💳')} ~{cost} кр.")
         chips_line = "   ".join(chips)
@@ -841,9 +843,23 @@ class GenerationQueue:
 
         try:
             if backend == "uvera":
+                uvera_refs = list(all_refs)
+                if not uvera_refs and job.ref_video and not model_info.get("video_ref") and int(model_info.get("ref_limit") or 0) > 0:
+                    v_frame = await extract_frame_from_video(job.ref_video)
+                    if v_frame:
+                        uvera_refs = [v_frame]
                 prepared_refs = [
-                    image_utils.prepare_user_image(b, job.ratio or "16:9") for b in all_refs if b
+                    image_utils.prepare_user_image(b, job.ratio or "16:9") for b in uvera_refs if b
                 ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _uvera_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=4, elapsed=el, stage=stage_text),
+                    )
+
                 task_id = await self.uvera_client.create_video_task(
                     model_info=model_info,
                     prompt=job.prompt,
@@ -853,6 +869,7 @@ class GenerationQueue:
                     generate_audio=job.generate_audio,
                     ref_images=prepared_refs,
                     ref_video=job.ref_video if model_info.get("video_ref") else None,
+                    status_cb=_uvera_status,
                 )
 
             elif backend == "trycena":
@@ -1242,6 +1259,7 @@ class GenerationQueue:
                 break
             elif status in ("failed", "error", "cancelled"):
                 err_str = str(task_info.get("error", "Неизвестная ошибка"))
+                logger.warning(f"Task {task_id} failed on {backend} ({model_info['name']}): {err_str}")
                 if backend == "promptwise" and any(
                     k in err_str.lower()
                     for k in ("temporarily unavailable", "service unavailable", "overloaded", "502", "503", "504", "timed out")
