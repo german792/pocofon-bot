@@ -113,7 +113,8 @@
     "benviz",
     "omni1flash",
     "kotost_v_tt",
-    "numbixlw"
+    "numbixlw",
+    "tsumak"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -995,6 +996,14 @@
       "name": "Котость_в тт другой",
       "added_at": 1796574054.0966094,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "tsumak": {
+      "user_id": null,
+      "username": "Tsumak",
+      "name": "@Tsumak",
+      "added_at": 1796658120.5113544,
+      "added_by": "@GermanUstinf",
       "role": "user"
     }
   }
