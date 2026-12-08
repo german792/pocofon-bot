@@ -114,7 +114,8 @@
     "omni1flash",
     "kotost_v_tt",
     "numbixlw",
-    "tsumak"
+    "tsumak",
+    "iiiiiiiiiipl"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1004,6 +1005,14 @@
       "username": "Tsumak",
       "name": "@Tsumak",
       "added_at": 1796658122.9930615,
+      "added_by": "@GermanUstinf",
+      "role": "user"
+    },
+    "iiiiiiiiiipl": {
+      "user_id": null,
+      "username": "IIIIIIIIIIPL",
+      "name": "@IIIIIIIIIIPL",
+      "added_at": 1796740553.5661087,
       "added_by": "@GermanUstinf",
       "role": "user"
     }
