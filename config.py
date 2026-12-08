@@ -78,11 +78,12 @@ MODELS = {
         "multi_ref": True,
         "ref_limit": 9,
         "video_ref": True,
+        "video_ref_working": False,
         "requires_image": False,
         "durations": list(range(4, 16)),
         "resolutions": ["480p", "720p", "1080p"],
         "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-        "desc": "Seedance 2.5: флагман 4–15с до 1080p, до 9 фото и видео-референс",
+        "desc": "Seedance 2.5: флагман 4–15с до 1080p, до 9 фото",
     },
     "seedance_2_0": {
         "name": "Seedance 2.0",
@@ -94,11 +95,12 @@ MODELS = {
         "multi_ref": True,
         "ref_limit": 9,
         "video_ref": True,
+        "video_ref_working": False,
         "requires_image": False,
         "durations": list(range(4, 16)),
         "resolutions": ["480p", "720p", "1080p"],
         "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-        "desc": "Seedance 2.0: видео 4–15с до 1080p, до 9 фото и видео-референс",
+        "desc": "Seedance 2.0: видео 4–15с до 1080p, до 9 фото",
     },
     "seedance_2_0_fast": {
         "name": "Seedance 2.0 Fast",
@@ -110,11 +112,12 @@ MODELS = {
         "multi_ref": True,
         "ref_limit": 9,
         "video_ref": True,
+        "video_ref_working": False,
         "requires_image": False,
         "durations": list(range(4, 16)),
         "resolutions": ["480p", "720p"],
         "ratios": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-        "desc": "Seedance 2.0 Fast: быстрая генерация 4–15с, до 9 фото и видео-референс",
+        "desc": "Seedance 2.0 Fast: быстрая генерация 4–15с, до 9 фото",
     },
     "kling_4_0": {
         "name": "Kling 4.0",
@@ -614,6 +617,11 @@ VIDEO_MODEL_KEYS = [
     k for k, v in MODELS.items()
     if v.get("category") == "video" and not v.get("hidden")
 ]
+VIDEO_REF_MODEL_KEYS = [
+    k for k, v in MODELS.items()
+    if v.get("category") == "video" and v.get("video_ref") and v.get("video_ref_working", True) and not v.get("hidden")
+]
+DEFAULT_VIDEO_REF_MODEL = VIDEO_REF_MODEL_KEYS[0] if VIDEO_REF_MODEL_KEYS else "minimax_h3"
 IMAGE_MODEL_KEYS = [
     k for k, v in MODELS.items()
     if v.get("category") == "image" and not v.get("hidden")

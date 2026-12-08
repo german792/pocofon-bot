@@ -21,7 +21,14 @@ from gencpu_client import GenCPUClient
 from ark_client import ArkClient
 from trycena_client import TrycenaClient
 from uvera_client import UveraClient
-from config import MODELS, BASE_DIR, DEFAULT_MODEL, MAX_CONCURRENT_JOBS, calculate_credit_cost
+from config import (
+    MODELS,
+    BASE_DIR,
+    DEFAULT_MODEL,
+    VIDEO_REF_MODEL_KEYS,
+    MAX_CONCURRENT_JOBS,
+    calculate_credit_cost,
+)
 import image_utils
 import history_manager
 import daily_limits
@@ -1269,6 +1276,10 @@ class GenerationQueue:
                         "authenticationerror",
                         "api key status is not active",
                         "service error",
+                        "服务错误",
+                        "渠道暂不可用",
+                        "content.type",
+                        "invalid value: `video`",
                         "temporarily unavailable",
                         "service unavailable",
                         "502",
@@ -1276,8 +1287,9 @@ class GenerationQueue:
                         "504",
                     )
                 ):
-                    # First retry the same model once (e.g. Seedance 2.5) in case Uvera's upstream key pool hit an inactive key
-                    if not uvera_retried_same:
+                    # Skip retrying the same model if video_ref is attached on a non-working model (go straight to MiniMax)
+                    can_retry_same = (not job.ref_video) or (job.model_key in VIDEO_REF_MODEL_KEYS)
+                    if can_retry_same and not uvera_retried_same:
                         uvera_retried_same = True
                         logger.warning(
                             f"Uvera upstream error on {model_info['name']} ({err_str[:120]}), retrying {model_info['name']} once..."
@@ -1310,9 +1322,9 @@ class GenerationQueue:
                             logger.warning(f"Uvera same-model retry on {job.model_key} failed: {retry_err}")
 
                     if job.ref_video:
-                        candidates = ["seedance_2_0", "seedance_2_0_fast", "minimax_h3", "minimax_h3_highspeed"]
+                        candidates = list(VIDEO_REF_MODEL_KEYS)
                     else:
-                        candidates = ["seedance_2_0", "seedance_2_0_fast", "kling_4_0", "minimax_h3"]
+                        candidates = ["seedance_2_0_fast", "kling_4_0", "minimax_h3"]
                     fb_key = next((k for k in candidates if k in MODELS and k not in uvera_tried_keys), None)
                     if fb_key:
                         uvera_tried_keys.add(fb_key)

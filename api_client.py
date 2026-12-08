@@ -60,8 +60,12 @@ def translate_server_error(raw_err: str) -> str:
         return "Слишком много запросов к серверу, подождите немного и повторите."
     if "上游账号额度等待恢复" in raw_str or "配额" in raw_str:
         return "Лимит запросов к этому каналу временно исчерпан. Попробуйте другую модель или повторите через пару минут."
-    if "当前账号池不支持该模型" in raw_str:
-        return "Этот канал временно недоступен. Выберите другую модель."
+    if "当前账号池不支持该模型" in raw_str or "渠道暂不可用" in raw_str:
+        return "Этот канал временно недоступен на сервере. Выберите другую модель (для видео-рефов — MiniMax H3)."
+    if "authenticationerror" in low or "api key status is not active" in low:
+        return "На сервере провайдера временно отключён ключ этой модели. Выберите MiniMax H3 или другую модель."
+    if "content.type" in low and "invalid value" in low:
+        return "Эта модель на сервере сейчас не принимает видео-референс. Выберите MiniMax H3 / Highspeed / Fast / Lite."
     if any(k in low for k in ("content guidelines", "sensitive", "moderation", "policy", "nsfw", "safety")) or any(k in raw_str for k in ("敏感", "违规", "审核")):
         return "Запрос отклонён цензурой/модерацией нейросети. Попробуйте изменить промпт или референс."
     return html.escape(raw_str[:400])

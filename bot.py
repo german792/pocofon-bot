@@ -38,6 +38,8 @@ from config import (
     GOOGLE_VIDS_FOR_OMNI,
     MODELS,
     VIDEO_MODEL_KEYS,
+    VIDEO_REF_MODEL_KEYS,
+    DEFAULT_VIDEO_REF_MODEL,
     IMAGE_MODEL_KEYS,
     TEXT_MODEL_KEYS,
     get_model_grid_label,
@@ -88,7 +90,7 @@ router.message.middleware(user_access.AccessControlMiddleware())
 router.callback_query.middleware(user_access.AccessControlMiddleware())
 
 # Marker of the code version (visible in the menu) to confirm the latest bot.py is deployed
-BUILD_ID = "poco-v19-seedance25-vref-2026-12-08"
+BUILD_ID = "poco-v20-vref-auto-2026-12-08"
 
 
 class UserInputState(StatesGroup):
@@ -792,9 +794,11 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
     Step 2 (duration): Choose exact seconds (individual button for each second 1..model_max)
     Step 3 (quality): Resolution, aspect ratio, audio toggle & launch
     """
-    cur_model = draft.get("model_key", DEFAULT_MODEL)
-    if cur_model not in VIDEO_MODEL_KEYS:
-        cur_model = DEFAULT_MODEL
+    has_ref_video = bool(draft.get("ref_video"))
+    active_video_pool = VIDEO_REF_MODEL_KEYS if (has_ref_video and VIDEO_REF_MODEL_KEYS) else VIDEO_MODEL_KEYS
+    cur_model = draft.get("model_key", DEFAULT_VIDEO_REF_MODEL if has_ref_video else DEFAULT_MODEL)
+    if cur_model not in active_video_pool:
+        cur_model = DEFAULT_VIDEO_REF_MODEL if has_ref_video else DEFAULT_MODEL
         draft["model_key"] = cur_model
 
     minfo = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
@@ -818,9 +822,10 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
 
     # STEP 1: Model Selection
     if step == "model":
+        grid_cols = 2 if (has_ref_video and len(active_video_pool) <= 6) else 3
         rows = [
             *tabs_rows("video", owner_id),
-            *build_model_grid_rows(VIDEO_MODEL_KEYS, cur_model, "sm", owner_id, columns=3),
+            *build_model_grid_rows(active_video_pool, cur_model, "sm", owner_id, columns=grid_cols),
         ]
 
         # Photo Reference Row
@@ -992,12 +997,13 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
     ])
     rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
 
-    # If user attached a reference video but selected a model without native video_ref, offer 1-click switch
-    if draft.get("ref_video") and not minfo.get("video_ref") and "seedance_2_5" in MODELS:
+    # If user attached a reference video but selected a model without working video_ref, offer 1-click switch
+    if draft.get("ref_video") and cur_model not in VIDEO_REF_MODEL_KEYS and DEFAULT_VIDEO_REF_MODEL in MODELS:
+        fb_m_name = MODELS[DEFAULT_VIDEO_REF_MODEL]["name"]
         rows.append([
             cbtn(
-                "Переключить на Seedance 2.5 (видео-реф)",
-                callback_data=f"sm:seedance_2_5:{owner_id}",
+                f"Переключить на {fb_m_name} (видео-реф)",
+                callback_data=f"sm:{DEFAULT_VIDEO_REF_MODEL}:{owner_id}",
                 icon_key="console",
                 fallback_emoji="🎞",
                 style="primary",
@@ -1085,12 +1091,13 @@ def build_image_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
     rows.append(ratio_buttons)
     rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
 
-    # If user attached a reference video but selected a model without native video_ref, offer 1-click switch
-    if draft.get("ref_video") and not minfo.get("video_ref") and "seedance_2_5" in MODELS:
+    # If user attached a reference video but selected a model without working video_ref, offer 1-click switch
+    if draft.get("ref_video") and cur_model not in VIDEO_REF_MODEL_KEYS and DEFAULT_VIDEO_REF_MODEL in MODELS:
+        fb_m_name = MODELS[DEFAULT_VIDEO_REF_MODEL]["name"]
         rows.append([
             cbtn(
-                "Переключить на Seedance 2.5 (видео-реф)",
-                callback_data=f"sm:seedance_2_5:{owner_id}",
+                f"Переключить на {fb_m_name} (видео-реф)",
+                callback_data=f"sm:{DEFAULT_VIDEO_REF_MODEL}:{owner_id}",
                 icon_key="console",
                 fallback_emoji="🎞",
                 style="primary",
@@ -1321,9 +1328,12 @@ def format_motion_draft_text(draft: Dict[str, Any]) -> str:
 
 def format_video_draft_text(draft: Dict[str, Any]) -> str:
     prompt = draft.get("prompt", "—")
-    cur_model = draft.get("model_key", DEFAULT_MODEL)
-    if cur_model not in VIDEO_MODEL_KEYS:
-        cur_model = DEFAULT_MODEL
+    has_ref_video = bool(draft.get("ref_video"))
+    active_video_pool = VIDEO_REF_MODEL_KEYS if (has_ref_video and VIDEO_REF_MODEL_KEYS) else VIDEO_MODEL_KEYS
+    cur_model = draft.get("model_key", DEFAULT_VIDEO_REF_MODEL if has_ref_video else DEFAULT_MODEL)
+    if cur_model not in active_video_pool:
+        cur_model = DEFAULT_VIDEO_REF_MODEL if has_ref_video else DEFAULT_MODEL
+        draft["model_key"] = cur_model
     minfo = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
     step = draft.get("step", "model")
 
@@ -1359,7 +1369,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             rv_meta_parts.append(rv_rat)
         rv_meta = f" ({' · '.join(rv_meta_parts)})" if rv_meta_parts else ""
         rv_grid_note = f" <i>(сетка {rv_g}×{rv_g})</i>" if rv_g > 0 else ""
-        if minfo.get("video_ref"):
+        if cur_model in VIDEO_REF_MODEL_KEYS:
             video_line = (
                 f"{ce('console', '🎞')} <b>Видео-референс:</b> прикреплён{rv_meta}{rv_grid_note} "
                 f"{ce('check', '✅')} <i>(@Video1)</i>\n"
@@ -1368,7 +1378,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             video_line = (
                 f"{ce('warn', '⚠️')} <b>Видео-референс:</b> прикреплён{rv_meta}{rv_grid_note}, "
                 f"но <b>{minfo['name']}</b> не поддерживает видео-реф "
-                f"<i>(выберите Seedance 2.5 / 2.0 / Fast или MiniMax H3)</i>\n"
+                f"<i>(выберите MiniMax H3 / Highspeed / Fast / Lite)</i>\n"
             )
     else:
         video_line = ""
@@ -1407,15 +1417,27 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
         limit_line = f"{ce('console', '📊')} <b>Лимит видео сегодня:</b> осталось <b>{vq['remaining']}/{vq['limit']}</b> (<code>/limit</code>)\n"
 
     if step == "model":
+        step1_title = (
+            "Шаг 1 из 3: Выберите модель для видео-референса"
+            if has_ref_video
+            else "Шаг 1 из 3: Выберите модель для видео"
+        )
+        vref_tip = (
+            f"{ce('idea', '💡')} <i>Показаны только модели с рабочей поддержкой видео-референсов. "
+            f"Если в промпте написать «замени…», видео запустится сразу автоматически!</i>\n"
+            if has_ref_video
+            else ""
+        )
         return (
-            f"{ce('rocket', '🎬')} <b>Шаг 1 из 3: Выберите модель для видео</b>\n\n"
+            f"{ce('rocket', '🎬')} <b>{step1_title}</b>\n\n"
             f"{user_line}"
             f"{ce('idea', '📝')} <b>Промпт:</b> <i>{html.escape(str(prompt))}</i>\n"
             f"{ce('pin', '📌')} <b>Референсы:</b> {ref_badge}\n"
             f"{cameo_line}"
             f"{video_line}"
             f"{audio_ref_line}"
-            f"{limit_line}\n"
+            f"{limit_line}"
+            f"{vref_tip}\n"
             f"{ce('down', '👇')} <i>Выберите нейросеть для генерации ниже:</i>\n"
             f"<code>build: {BUILD_ID}</code>"
         )
@@ -1640,26 +1662,13 @@ async def attach_reference_video_to_draft(
     if vid_ratio:
         draft["ref_video_ratio"] = vid_ratio
 
-    cur_model = draft.get("model_key", DEFAULT_MODEL)
-    cur_info = MODELS.get(cur_model, {})
-    cur_max = max(cur_info.get("durations") or [15])
-    if wants_omni and "gemini_omni_video" in MODELS:
-        cur_model = "gemini_omni_video"
-    elif not cur_info.get("video_ref"):
-        # Auto-select Seedance 2.5 for video references (fallback to Seedance 2.0 Fast / MiniMax H3)
-        if "seedance_2_5" in MODELS:
-            cur_model = "seedance_2_5"
-        elif "seedance_2_0_fast" in MODELS:
-            cur_model = "seedance_2_0_fast"
-        elif "minimax_h3" in MODELS:
-            cur_model = "minimax_h3"
-    elif vid_dur > cur_max and "seedance_2_5" in MODELS:
-        # Never silently chop a 16-30s video to 15s when a 30s Seedance 2.5 engine is available
-        cur_model = "seedance_2_5"
+    cur_model = draft.get("model_key", DEFAULT_VIDEO_REF_MODEL)
+    if cur_model not in VIDEO_REF_MODEL_KEYS:
+        cur_model = DEFAULT_VIDEO_REF_MODEL
 
     draft["model_key"] = cur_model
     get_user_prefs(owner_id)["model_key"] = cur_model
-    minfo_v = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
+    minfo_v = MODELS.get(cur_model, MODELS[DEFAULT_VIDEO_REF_MODEL])
 
     if vid_dur > 0:
         draft["duration"] = vid_dur
@@ -2636,9 +2645,167 @@ async def handle_balance_command(message: Message, queue: GenerationQueue):
 
 # --- Photos & Documents Handling (Universal Reference Support) ---
 
-# Buffers for Telegram albums (media groups) and rapid photo batches
+# Buffers for Telegram albums (media groups) and rapid video+photo batches
 media_group_buffers: Dict[str, Dict[str, Any]] = {}
-MEDIA_GROUP_DEBOUNCE_SEC = 1.5
+MEDIA_GROUP_DEBOUNCE_SEC = 1.2
+_user_draft_locks: Dict[int, asyncio.Lock] = {}
+
+VIDEO_REPLACE_RE = re.compile(r"\b(?:замен\w*|помен\w*|подмен\w*)\b", re.I)
+
+
+def has_video_replace_intent(text: str) -> bool:
+    """Return True if user explicitly asks to replace something in the video (замени/заменяй/поменяй/подмени...)."""
+    return bool(text and VIDEO_REPLACE_RE.search(text))
+
+
+def _get_user_draft_lock(user_id: int) -> asyncio.Lock:
+    lock = _user_draft_locks.get(user_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _user_draft_locks[user_id] = lock
+    return lock
+
+
+async def launch_draft_generation_now(
+    message: Message,
+    bot: Bot,
+    user_obj: User,
+    draft: Dict[str, Any],
+    queue: GenerationQueue,
+) -> bool:
+    """Immediately launch video generation for a video-reference draft (auto-detecting format & duration).
+    Reuses existing draft menu message in-place when possible so only ONE window is shown.
+    """
+    owner_id = user_obj.id
+    allowed_v, quota_info = daily_limits.try_consume_video(
+        owner_id,
+        is_admin=user_access.is_admin(user_obj),
+    )
+    if not allowed_v:
+        await message.reply(
+            f"⛔ Дневной лимит исчерпан ({quota_info['used']}/{quota_info['limit']} видео). "
+            f"Обновится в 00:00 МСК (через {quota_info['reset_in_text']}).",
+            parse_mode="HTML",
+        )
+        return False
+
+    user_drafts.pop(owner_id, None)
+    u_key = (message.chat.id, owner_id)
+    recent_user_photos.pop(u_key, None)
+    recent_user_videos.pop(u_key, None)
+    recent_user_audios.pop(u_key, None)
+
+    sync_draft_references(draft)
+    model_key = draft.get("model_key", DEFAULT_VIDEO_REF_MODEL)
+    if draft.get("ref_video") and model_key not in VIDEO_REF_MODEL_KEYS:
+        model_key = DEFAULT_VIDEO_REF_MODEL
+        draft["model_key"] = model_key
+    model_info = MODELS.get(model_key, MODELS[DEFAULT_VIDEO_REF_MODEL])
+
+    # Auto-apply source reference video duration & aspect ratio
+    rv_sec = int(draft.get("ref_video_sec") or 0)
+    rv_rat = draft.get("ref_video_ratio") or ""
+    if rv_sec > 0:
+        draft["duration"] = rv_sec
+    if rv_rat:
+        draft["ratio"] = rv_rat
+    align_draft_to_model(draft, model_info, owner_id=owner_id)
+
+    prompt = (draft.get("prompt") or "").strip() or "Замени персонажа на видео на персонажа с фото, сохранив движения и композицию"
+    duration = int(draft.get("duration", DEFAULT_DURATION))
+    resolution = draft.get("resolution", DEFAULT_RESOLUTION)
+    ratio = draft.get("ratio", DEFAULT_RATIO)
+    if ratio == "auto" and rv_rat:
+        ratio = rv_rat
+    audio = bool(draft.get("audio", DEFAULT_AUDIO))
+
+    ref_images: List[bytes] = list(draft.get("ref_images") or [])
+    if not ref_images and draft.get("image_bytes"):
+        ref_images = [draft["image_bytes"]]
+    ref_limit_cap = int(model_info.get("ref_limit", 4))
+    if ref_limit_cap <= 0:
+        ref_images = []
+    elif model_info.get("multi_ref"):
+        ref_images = ref_images[:ref_limit_cap]
+    else:
+        ref_images = ref_images[: min(1, ref_limit_cap)]
+
+    prompt, ref_images, used_cameos = cameo_manager.resolve_cameos_for_generation(
+        prompt=prompt,
+        user_id=owner_id,
+        attached_handles=draft.get("cameo_handles"),
+        existing_refs=ref_images,
+        max_refs=max(1, ref_limit_cap),
+        model_api_id=model_info.get("api_id") or "",
+        category="video",
+    )
+
+    user_name = draft.get("user_name") or get_user_display_name(user_obj)
+    wm_id = draft.get("watermark_id") or watermark_utils.get_user_watermark_id(owner_id)
+    show_wm_user = is_draft_watermark_username_on(draft, owner_id)
+
+    chips = [f"{duration} сек · {resolution} · {ratio}"]
+    if ref_images:
+        chips.append(f"{ce('pin', '📎')} {len(ref_images)}")
+    if used_cameos:
+        chips.append(f"{ce('cosmos', '🎭')} " + " ".join(f"@{h}" for h in used_cameos[:3]))
+    if draft.get("ref_video"):
+        chips.append(f"{ce('console', '🎞')} видео-реф (авто)")
+    wm_info = watermark_utils.get_watermark_info(wm_id, user_id=owner_id)
+    wm_chip = f"{wm_info['short']} + @username" if show_wm_user else wm_info["short"]
+    chips.append(f"{ce('gem', '💧')} {wm_chip}")
+    if quota_info and not user_access.is_admin(user_obj):
+        chips.append(f"{ce('console', '📊')} осталось {quota_info['remaining']}/{quota_info['limit']}")
+
+    p_clean = prompt[:500].rstrip() + ("…" if len(prompt) > 500 else "")
+    quote = f"<blockquote expandable>{html.escape(p_clean)}</blockquote>"
+    status_text = (
+        f"{ce('rocket', '🎬')} <b>{html.escape(model_info['name'])}</b> · автозапуск замены\n"
+        f"{ce('astro', '👤')} {user_name}\n\n"
+        f"{quote}\n"
+        f"<code>{'  ·  '.join(chips)}</code>"
+    )
+
+    status_msg_id = None
+    existing_mid = draft.get("menu_message_id")
+    if existing_mid and draft.get("menu_chat_id") == message.chat.id:
+        try:
+            await bot.edit_message_text(
+                chat_id=message.chat.id,
+                message_id=existing_mid,
+                text=status_text,
+                parse_mode="HTML",
+            )
+            status_msg_id = existing_mid
+        except Exception:
+            status_msg_id = None
+
+    if status_msg_id is None:
+        sent = await message.reply(status_text, parse_mode="HTML")
+        status_msg_id = sent.message_id
+
+    job = GenerationJob(
+        user_id=owner_id,
+        chat_id=message.chat.id,
+        status_message_id=status_msg_id,
+        model_key=model_key,
+        prompt=prompt,
+        duration=duration,
+        resolution=resolution,
+        ratio=ratio,
+        generate_audio=audio,
+        image_bytes=ref_images[0] if ref_images else None,
+        user_name=user_name,
+        reply_to_message_id=draft.get("original_message_id") or message.message_id,
+        ref_images=ref_images,
+        ref_mode=draft.get("ref_mode", "ref"),
+        audio_bytes=draft.get("audio_bytes"),
+        ref_video=draft.get("ref_video"),
+        watermark_id=wm_id,
+        show_watermark_username=show_wm_user,
+    )
+    await queue.add_job(job)
+    return True
 
 
 async def show_or_update_menu(message: Message, bot: Bot, draft: Dict[str, Any], user_id: int):
@@ -2709,16 +2876,12 @@ async def extract_video_bytes(message: Message, bot: Bot) -> Optional[bytes]:
 
 
 @router.message(_is_video_message)
-async def handle_video_reference(message: Message, bot: Bot, state: FSMContext):
-    """Video as a reference: attach it to the draft so the selected model edits the video by the prompt."""
+async def handle_video_reference(message: Message, bot: Bot, state: FSMContext, queue: GenerationQueue):
+    """Video as a reference: buffer together with any companion photos into ONE window (or auto-launch on replace)."""
     user_id = message.from_user.id
     caption = (message.caption or "").strip()
     is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
 
-    clean_prompt = re.sub(
-        r"^/(video|gen|prompt|v|s2|omni)(@\w+)?\s*", "", caption, flags=re.I
-    )
-    wants_omni = caption.lower().startswith("/omni")
     try:
         video_bytes = await extract_video_bytes(message, bot)
     except ValueError:
@@ -2730,24 +2893,6 @@ async def handle_video_reference(message: Message, bot: Bot, state: FSMContext):
     if not video_bytes:
         return
     remember_video(message.chat.id, user_id, video_bytes)
-
-    if is_group:
-        bot_info = await bot.me()
-        clean_prompt = clean_prompt.replace(f"@{bot_info.username}", "").strip()
-        is_reply_to_bot = bool(
-            message.reply_to_message
-            and getattr(message.reply_to_message, "from_user", None)
-            and message.reply_to_message.from_user.is_bot
-        )
-        addressed = (
-            caption.lower().startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/grid", "/сетка", "/mesh"))
-            or f"@{bot_info.username}".lower() in caption.lower()
-            or is_reply_to_bot
-            or fresh_draft(user_id) is not None
-        )
-        if not addressed:
-            return
-    clean_prompt = clean_prompt.strip()
 
     # Support `/grid` or `/сетка` in video caption directly
     grid_cap_clean = caption
@@ -2776,73 +2921,31 @@ async def handle_video_reference(message: Message, bot: Bot, state: FSMContext):
         await show_or_update_menu(message, bot, draft_m, user_id)
         return
 
-    logger.info(f"[refs] video reference from user {user_id}: {len(video_bytes)} bytes, caption={bool(clean_prompt)}")
-
-    draft = fresh_draft(user_id)
-    if draft and draft.get("menu_mode", "video") == "video":
-        if clean_prompt:
-            draft["prompt"] = clean_prompt
-        elif draft.get("ref_images"):
-            draft["prompt"] = "Замени персонажа на видео на персонажа с фото, сохранив движения и композицию"
-        elif not draft.get("prompt") or draft.get("prompt") in PLACEHOLDER_PROMPTS:
-            draft["prompt"] = "Измени видео, сохранив движение и композицию"
-    else:
-        photos = get_recent_photos_for_user(message.chat.id, user_id, max_age_sec=60.0)
-        default_v_prompt = (
-            "Замени персонажа на видео на персонажа с фото, сохранив движения и композицию"
-            if photos
-            else "Измени видео, сохранив движение и композицию"
-        )
-        draft = create_draft_for_user(
-            user_id=user_id,
-            prompt=clean_prompt or default_v_prompt,
-            image_bytes=photos[0] if photos else None,
-            ref_images=photos if photos else [],
-            user_name=get_user_display_name(message.from_user),
-            message_id=message.message_id,
-            menu_mode="video",
-            ref_video=video_bytes,
-        )
-
-    vid_dur, vid_ratio, min_d, max_d, has_vid_audio = await attach_reference_video_to_draft(
-        draft, video_bytes, user_id, source_msg=message, wants_omni=wants_omni
+    # Buffer into the SAME shared media_group_buffers used by handle_photo so video + photo albums produce ONE window!
+    group_id = message.media_group_id
+    key = f"{message.chat.id}:{group_id}" if group_id else f"{message.chat.id}:user_{user_id}"
+    buf = media_group_buffers.setdefault(
+        key,
+        {"messages": [], "images": [], "videos": [], "video_msgs": [], "task": None},
     )
-    cur_model = draft.get("model_key", DEFAULT_MODEL)
-    minfo_v = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
+    buf["messages"].append(message)
+    buf["videos"].append(video_bytes)
+    buf["video_msgs"].append(message)
 
-    is_vref_model = bool(minfo_v.get("video_ref"))
-    min_ref_clip = 2 if is_vref_model else 0
-    ref_tag = " (@Video1)" if is_vref_model else ""
-    info_parts = [f"• {ce('console', '🎞')} Видео-референс прикреплён к задаче{ref_tag} · модель: <b>{minfo_v['name']}</b>"]
-    if vid_dur > 0:
-        meta_str = f"{vid_dur}с"
-        if vid_ratio:
-            meta_str += f", {vid_ratio}"
-        info_parts.append(f"• {ce('uhd', '📐')} Параметры видео (автоопределены): <b>{meta_str}</b>")
-        if min_ref_clip and vid_dur < min_ref_clip:
-            info_parts.append(f"• {ce('load_gears', '⚙️')} Короткое видео (&lt;{min_ref_clip}с) будет автоматически дополнено до {min_ref_clip}с")
-        elif vid_dur > 15:
-            info_parts.append(f"• {ce('bolt', '✂️')} Видео длиннее 15с будет автоматически подрезано до 15с для {minfo_v['name']}")
-    if draft.get("ref_images"):
-        info_parts.append(f"• {ce('pin', '🧑')} Референс-фото прикреплено ({len(draft['ref_images'])} шт., @Image1)")
-    if has_vid_audio:
-        info_parts.append(f"• {ce('mega', '🎵')} Извлечена звуковая дорожка из видео")
-    if is_vref_model:
-        info_parts.append(f"• {ce('idea', '💡')} В промпте можно ссылаться на <code>@Video1</code> и <code>@Image1</code>")
-    hint_text = "\n".join(info_parts)
-    try:
-        await message.reply(
-            f"{ce('console', '🎞')} <b>Видео-референс принят!</b>\n\n{hint_text}\n\n"
-            f"{ce('idea', '💡')} <i>Что можно сделать дальше:</i>\n"
-            f"• <b>Изменить само видео:</b> просто напишите в чат, что поменять (например, <i>«удали людей на фоне»</i> или <i>«сделай ночной неон и дождь»</i>) — фото не нужно.\n"
-            f"• <b>Заменить персонажа / объект:</b> отправьте фото нового героя или предмета и нажмите <b>Запустить</b>.",
-            parse_mode="HTML"
-        )
-    except Exception:
-        pass
+    if buf["task"] and not buf["task"].done():
+        buf["task"].cancel()
 
-    draft["menu_message_id"] = None
-    await show_or_update_menu(message, bot, draft, user_id)
+    async def _flush():
+        try:
+            await asyncio.sleep(MEDIA_GROUP_DEBOUNCE_SEC)
+        except asyncio.CancelledError:
+            return
+        data = media_group_buffers.pop(key, None)
+        if not data:
+            return
+        await _dispatch_media_buffer(data, group_id, bot, state, queue)
+
+    buf["task"] = asyncio.create_task(_flush())
 
 
 
@@ -2945,9 +3048,147 @@ async def handle_cameo_waiting_photos(message: Message, bot: Bot, state: FSMCont
     await message.reply(f"{ce('wand', '📷')} Фото добавлено: <b>{count}/3</b>\n\n{hint}", reply_markup=kb, parse_mode="HTML")
 
 
+async def _dispatch_media_buffer(
+    data: Dict[str, Any],
+    group_id: Optional[str],
+    bot: Bot,
+    state: FSMContext,
+    queue: GenerationQueue,
+):
+    """Unified flush handler for photo-only, video-only, and mixed video+photo batches (always ONE window!)."""
+    msgs = sorted(data.get("messages") or [], key=lambda m: m.message_id)
+    if not msgs:
+        return
+    user_id = msgs[0].from_user.id
+    async with _get_user_draft_lock(user_id):
+        imgs: List[bytes] = list(data.get("images") or [])
+        if group_id:
+            cached_imgs = list(media_group_cache.get(group_id) or [])
+            combined_imgs: List[bytes] = []
+            for b in (imgs + cached_imgs):
+                if b and not any(x == b for x in combined_imgs):
+                    combined_imgs.append(b)
+            imgs = combined_imgs
+
+        videos: List[bytes] = [v for v in (data.get("videos") or []) if v]
+        video_msgs: List[Message] = list(data.get("video_msgs") or [])
+
+        try:
+            if videos:
+                await process_video_media_batch(
+                    messages=msgs,
+                    video_bytes=videos[-1],
+                    video_msg=video_msgs[-1] if video_msgs else msgs[0],
+                    images=imgs,
+                    bot=bot,
+                    state=state,
+                    queue=queue,
+                )
+            elif imgs:
+                await process_photo_batch(msgs, bot, state, direct_bytes=imgs, queue=queue)
+        except Exception as e:
+            logger.error(f"Media batch processing failed: {e}", exc_info=True)
+
+
+async def process_video_media_batch(
+    messages: List[Message],
+    video_bytes: bytes,
+    video_msg: Message,
+    images: List[bytes],
+    bot: Bot,
+    state: FSMContext,
+    queue: GenerationQueue,
+):
+    """Attach video reference + any companion photos into ONE draft & ONE window (or auto-launch on 'замени...')."""
+    message = next((m for m in messages if (m.caption or "").strip()), video_msg)
+    user_id = message.from_user.id
+    caption = (message.caption or "").strip()
+    is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
+
+    clean_prompt = re.sub(
+        r"^/(video|gen|prompt|v|s2|omni)(@\w+)?\s*", "", caption, flags=re.I
+    )
+    wants_omni = caption.lower().startswith("/omni")
+
+    if is_group:
+        bot_info = await bot.me()
+        clean_prompt = clean_prompt.replace(f"@{bot_info.username}", "").replace(f"@{bot_info.username}".lower(), "").strip()
+        is_reply_to_bot = bool(
+            message.reply_to_message
+            and getattr(message.reply_to_message, "from_user", None)
+            and message.reply_to_message.from_user.is_bot
+        )
+        addressed = (
+            caption.lower().startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/grid", "/сетка", "/mesh"))
+            or f"@{bot_info.username}".lower() in caption.lower()
+            or is_reply_to_bot
+            or fresh_draft(user_id) is not None
+        )
+        if not addressed:
+            return
+    clean_prompt = clean_prompt.strip()
+    await state.clear()
+    if not clean_prompt and message.reply_to_message:
+        clean_prompt = (message.reply_to_message.text or message.reply_to_message.caption or "").strip()
+
+    user_wrote_prompt = bool(clean_prompt)
+    logger.info(
+        f"[refs] unified video batch from user {user_id}: video={len(video_bytes)}B, "
+        f"images={len(images)}, caption={user_wrote_prompt}"
+    )
+
+    draft = fresh_draft(user_id)
+    if draft and draft.get("menu_mode", "video") == "video":
+        if clean_prompt:
+            draft["prompt"] = clean_prompt
+        elif images or draft.get("ref_images"):
+            draft["prompt"] = "Замени персонажа на видео на персонажа с фото, сохранив движения и композицию"
+        elif not draft.get("prompt") or draft.get("prompt") in PLACEHOLDER_PROMPTS:
+            draft["prompt"] = "Измени видео, сохранив движение и композицию"
+
+        if images:
+            all_refs = list(draft.get("all_uploaded_refs") or draft.get("orig_ref_images") or draft.get("ref_images") or [])
+            for img in images:
+                if not any(b == img for b in all_refs):
+                    all_refs.append(img)
+            draft["all_uploaded_refs"] = all_refs
+    else:
+        photos = list(images)
+        if not photos:
+            photos = get_recent_photos_for_user(message.chat.id, user_id, max_age_sec=60.0)
+        default_v_prompt = (
+            "Замени персонажа на видео на персонажа с фото, сохранив движения и композицию"
+            if photos
+            else "Измени видео, сохранив движение и композицию"
+        )
+        draft = create_draft_for_user(
+            user_id=user_id,
+            prompt=clean_prompt or default_v_prompt,
+            image_bytes=photos[0] if photos else None,
+            ref_images=photos if photos else [],
+            user_name=get_user_display_name(message.from_user),
+            message_id=message.message_id,
+            menu_mode="video",
+            ref_video=video_bytes,
+        )
+
+    await attach_reference_video_to_draft(
+        draft, video_bytes, user_id, source_msg=video_msg, wants_omni=wants_omni
+    )
+
+    # Auto-launch immediately if user explicitly wrote a replace intent ("замени...", "заменяй...", "поменяй...")
+    if user_wrote_prompt and has_video_replace_intent(clean_prompt):
+        launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
+        if launched:
+            return
+
+    # Show/update ONE single menu window (no duplicate "Видео-референс принят!" window)
+    await show_or_update_menu(message, bot, draft, user_id)
+
+
 @router.message(F.photo)
 @router.message(F.document)
-async def handle_photo(message: Message, bot: Bot, state: FSMContext):
+async def handle_photo(message: Message, bot: Bot, state: FSMContext, queue: GenerationQueue):
     if message.document:
         doc = message.document
         is_img = (doc.mime_type and doc.mime_type.startswith("image/")) or (
@@ -2983,9 +3224,12 @@ async def handle_photo(message: Message, bot: Bot, state: FSMContext):
         return
 
     group_id = message.media_group_id
-    # Buffer both albums and rapid multi-photo uploads by the same user
+    # Buffer both albums (including mixed video+photo albums!) and rapid multi-photo uploads
     key = f"{message.chat.id}:{group_id}" if group_id else f"{message.chat.id}:user_{message.from_user.id}"
-    buf = media_group_buffers.setdefault(key, {"messages": [], "images": [], "task": None})
+    buf = media_group_buffers.setdefault(
+        key,
+        {"messages": [], "images": [], "videos": [], "video_msgs": [], "task": None},
+    )
     buf["messages"].append(message)
     if img_bytes:
         buf["images"].append(img_bytes)
@@ -3001,19 +3245,7 @@ async def handle_photo(message: Message, bot: Bot, state: FSMContext):
         data = media_group_buffers.pop(key, None)
         if not data:
             return
-        msgs = sorted(data["messages"], key=lambda m: m.message_id)
-        imgs = data.get("images", [])
-        if group_id:
-            cached_imgs = list(media_group_cache.get(group_id) or [])
-            combined_imgs: List[bytes] = []
-            for b in (imgs + cached_imgs):
-                if not any(x == b for x in combined_imgs):
-                    combined_imgs.append(b)
-            imgs = combined_imgs
-        try:
-            await process_photo_batch(msgs, bot, state, direct_bytes=imgs)
-        except Exception as e:
-            logger.error(f"Photo batch processing failed: {e}", exc_info=True)
+        await _dispatch_media_buffer(data, group_id, bot, state, queue)
 
     buf["task"] = asyncio.create_task(_flush())
 
@@ -3023,6 +3255,7 @@ async def process_photo_batch(
     bot: Bot,
     state: FSMContext,
     direct_bytes: Optional[List[bytes]] = None,
+    queue: Optional[GenerationQueue] = None,
 ):
     """Handle one photo or a whole album (all photos become references of ONE draft/menu)."""
     message = next((m for m in messages if (m.caption or "").strip()), messages[0])
@@ -3122,6 +3355,15 @@ async def process_photo_batch(
             f"[refs] draft of user {user_id}: model={draft.get('model_key')} "
             f"now {len(draft['ref_images'])} ref(s) (total stored: {len(all_refs)})"
         )
+        if (
+            queue is not None
+            and draft.get("ref_video")
+            and clean_prompt
+            and has_video_replace_intent(clean_prompt)
+        ):
+            launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
+            if launched:
+                return
         await show_or_update_menu(message, bot, draft, user_id)
         return
 
@@ -3411,7 +3653,7 @@ async def handle_duration_command(message: Message, command: CommandObject, bot:
 # --- Command Handlers (Text Only, Photos Handled Above) ---
 
 @router.message(Command("video", "gen", "prompt", "v", "s2"), ~F.photo, ~F.document)
-async def handle_video_command(message: Message, command: CommandObject, bot: Bot, state: FSMContext):
+async def handle_video_command(message: Message, command: CommandObject, bot: Bot, state: FSMContext, queue: GenerationQueue):
     """Open Video Generation Menu."""
     data = await state.get_data()
     state_refs: List[bytes] = list(data.get("ref_images") or [])
@@ -3445,8 +3687,11 @@ async def handle_video_command(message: Message, command: CommandObject, bot: Bo
     if not reply_audio:
         reply_audio = get_recent_audio_for_user(message.chat.id, user_id, max_age_sec=120.0)
 
+    user_wrote_video_prompt = bool(prompt_args)
     if not prompt_args and message.reply_to_message:
         prompt_args = (message.reply_to_message.caption or message.reply_to_message.text or "").strip()
+        if prompt_args:
+            user_wrote_video_prompt = True
 
     if not prompt_args and reply_video:
         prompt_args = (
@@ -3479,6 +3724,10 @@ async def handle_video_command(message: Message, command: CommandObject, bot: Bo
             user_id,
             source_msg=message.reply_to_message,
         )
+        if user_wrote_video_prompt and has_video_replace_intent(prompt_args):
+            launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
+            if launched:
+                return
     elif reply_audio:
         cur_m = draft.get("model_key", DEFAULT_MODEL)
         if not MODELS.get(cur_m, {}).get("audio_ref"):
@@ -5002,7 +5251,7 @@ async def on_watermark_close(call: CallbackQuery):
 # --- Text Handling (Mentions in groups, plain text in private) ---
 
 @router.message(F.text)
-async def handle_text(message: Message, bot: Bot, state: FSMContext):
+async def handle_text(message: Message, bot: Bot, state: FSMContext, queue: GenerationQueue):
     await state.clear()
     text = message.text.strip()
     if text.startswith("/"):
@@ -5037,6 +5286,10 @@ async def handle_text(message: Message, bot: Bot, state: FSMContext):
         if fresh_draft(user_id) is not None:
             draft = user_drafts[user_id]
             draft["prompt"] = clean_prompt
+            if draft.get("ref_video") and has_video_replace_intent(clean_prompt):
+                launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
+                if launched:
+                    return
             await show_or_update_menu(message, bot, draft, user_id)
             return
 
@@ -5064,6 +5317,10 @@ async def handle_text(message: Message, bot: Bot, state: FSMContext):
     if fresh_draft(user_id) is not None:
         draft = user_drafts[user_id]
         draft["prompt"] = text
+        if draft.get("ref_video") and has_video_replace_intent(text):
+            launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
+            if launched:
+                return
         await show_or_update_menu(message, bot, draft, user_id)
         return
 
@@ -5576,8 +5833,9 @@ async def on_clear_video_ref(call: CallbackQuery):
 @router.callback_query(F.data.startswith("video_hint:"))
 async def on_video_hint(call: CallbackQuery):
     await call.answer(
-        "🎞 Отправьте видео, кружочек или GIF (до 20 МБ, 2–15с) в чат — оно прикрепится как видео-референс (@Video1)!\n"
-        "Поддерживают: Seedance 2.5 / 2.0 / Fast и MiniMax H3 / Fast / Lite / Highspeed.",
+        "🎞 Отправьте видео, кружочек или GIF (до 20 МБ, 2–15с) — можно сразу вместе с фото одним альбомом!\n"
+        "Рабочие модели: MiniMax H3 / Highspeed / Fast / Lite.\n"
+        "Если написать в промпте «замени…», видео запустится сразу с авто-форматом и длительностью!",
         show_alert=True,
     )
 
