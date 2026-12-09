@@ -9,17 +9,15 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
-  schedule:
-    # перезапуск каждые 5 часов — лимит одного job 6 часов
-    - cron: '0 */5 * * *'
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   run-bot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 355
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -49,7 +47,7 @@ jobs:
           pip install -r requirements.txt
           python -c "import aiogram; print('aiogram', aiogram.__version__)"
 
-      - name: Run POCO AI Bot
+      - name: Run POCO AI Bot (5h 25m relay cycle)
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN || secrets.TOKEN }}
           UVERA_ACCESS_TOKEN: ${{ secrets.UVERA_ACCESS_TOKEN }}
@@ -71,4 +69,38 @@ jobs:
           API_PASSWORD: ${{ secrets.API_PASSWORD || secrets.TOKEN5 }}
           GH_PAT: ${{ secrets.GH_PAT }}
           PYTHONUNBUFFERED: "1"
-        run: python bot.py
+        run: |
+          # Мягкая остановка через 5ч 25м (19500с), чтобы успеть запустить следующую эстафету до лимита GitHub (6ч)
+          set +e
+          timeout --signal=SIGINT --kill-after=25 19500 python bot.py
+          rc=$?
+          echo "Bot exited with code $rc (124/130 = planned relay handoff)"
+          exit 0
+
+      - name: Relay — trigger next 24/7 run immediately
+        if: always() && !cancelled()
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -z "$GH_PAT" ]; then
+            echo "WARNING: GH_PAT is not set — cannot self-relay!"
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o /tmp/relay_resp.txt -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer $GH_PAT" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$REPO/actions/workflows/bot_24_7.yml/dispatches" \
+              -d "{\"ref\":\"$REF_NAME\"}")
+            echo "Relay dispatch attempt $attempt -> HTTP $code"
+            if [ "$code" = "204" ] || [ "$code" = "201" ] || [ "$code" = "200" ]; then
+              echo "Next 24/7 run dispatched successfully!"
+              exit 0
+            fi
+            cat /tmp/relay_resp.txt || true
+            sleep 5
+          done
+          echo "ERROR: Relay dispatch failed after 3 attempts (watchdog will recover)."
