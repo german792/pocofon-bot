@@ -130,8 +130,8 @@ WATERMARK_PRESETS: Dict[str, Dict[str, Any]] = {
         "label": "☁️ Sora 2",
         "short": "Sora 2",
         "desc": "Плавающий логотип Sora 2 · работает на всех форматах",
-        "width_scale": 1.15,
-        "still_ss": "0.2",
+        "width_scale": 1.0,
+        "still_ss": "0.5",
         "overlay_mode": "sora",
         "candidates": [
             "sora2_poco_ai_watermark_alpha.webm",
@@ -705,12 +705,15 @@ async def apply_watermark(
     is_sora = preset.get("overlay_mode") == "sora"
 
     if is_sora:
-        mx = max(18, min(56, int(vw * 0.045)))
-        my = max(18, min(56, int(vh * 0.045)))
-        mid_right = "gte(mod(t,10),2)*lt(mod(t,10),4.5)+gte(mod(t,10),9)"
-        bot_left = "gte(mod(t,10),4.5)*lt(mod(t,10),6.5)"
-        cycle_expr_x = f"if({mid_right}, W-w-{mx}, {mx})"
-        cycle_expr_y = f"if({mid_right}, trunc((H-h)*0.48), if({bot_left}, H-h-{my}, {my}))"
+        if vh > vw:
+            mx = max(18, int(vw * 0.046))
+            my = max(24, int(vh * 0.084))
+        else:
+            mx = max(18, min(64, int(vw * 0.045)))
+            my = max(18, min(72, int(vh * 0.065)))
+        sora_step = "mod(floor(t/2.2),3)"
+        cycle_expr_x = f"if(eq({sora_step},1), W-w-{mx}, {mx})"
+        cycle_expr_y = f"if(eq({sora_step},1), trunc((H-h)*0.50), if(eq({sora_step},2), H-h-{my}, {my}))"
     else:
         c_sec = WEBM_CYCLE_SEC
         cycle_expr_x = f"if(mod(floor(t/{c_sec}),2), 24, W-w-24)"
@@ -751,7 +754,7 @@ async def apply_watermark(
             audio_input_idx = 3 if badge_path else 2
             filter_str = (
                 f"{base_prep}"
-                f"[1:v]scale={wm_w}:-1,format=yuva420p[wm];"
+                f"[1:v]scale={wm_w}:-1:flags=lanczos,format=yuva420p[wm];"
                 f"{_badge_combo_tail('base', video_pos_expr, badge_w, badge_h, shortest=True)}"
             )
             cmd_primary = [
@@ -924,8 +927,12 @@ async def apply_watermark_image(
     is_webm = ext == ".webm"
     is_sora = preset.get("overlay_mode") == "sora"
     if is_sora:
-        mx = max(18, min(56, int(vw * 0.045)))
-        my = max(18, min(56, int(vh * 0.045)))
+        if vh > vw:
+            mx = max(18, int(vw * 0.046))
+            my = max(24, int(vh * 0.084))
+        else:
+            mx = max(18, min(64, int(vw * 0.045)))
+            my = max(18, min(72, int(vh * 0.065)))
         img_overlay_pos = f"{mx}:{my}"
     else:
         img_overlay_pos = "W-w-24:24"
@@ -948,7 +955,7 @@ async def apply_watermark_image(
         still_trim = f"trim=start={still_ss},setpts=PTS-STARTPTS,trim=end_frame=1,"
         if is_webm:
             filter_str = (
-                f"[1:v]{still_trim}scale={wm_w}:-1,format=yuva420p[wm];"
+                f"[1:v]{still_trim}scale={wm_w}:-1:flags=lanczos,format=yuva420p[wm];"
                 f"{_badge_combo_tail('0:v', img_overlay_pos, badge_w, badge_h, shortest=False)}"
             )
             cmd_primary = [
