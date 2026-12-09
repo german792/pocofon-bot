@@ -115,7 +115,8 @@
     "kotost_v_tt",
     "numbixlw",
     "tsumak",
-    "iiiiiiiiiipl"
+    "iiiiiiiiiipl",
+    "mioaip"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -192,7 +193,8 @@
     8985222453,
     6412092272,
     7806278028,
-    7310295074
+    7310295074,
+    7622735359
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1015,6 +1017,14 @@
       "name": "@IIIIIIIIIIPL",
       "added_at": 1796740553.5661087,
       "added_by": "@GermanUstinf",
+      "role": "user"
+    },
+    "mioaip": {
+      "user_id": 7622735359,
+      "username": "MIOAIP",
+      "name": "Mio Ai",
+      "added_at": 1796842049.3462315,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   }
