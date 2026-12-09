@@ -54,6 +54,10 @@ jobs:
           UVERA_REFRESH_TOKEN: ${{ secrets.UVERA_REFRESH_TOKEN }}
           UVERA_EMAIL: ${{ secrets.UVERA_EMAIL }}
           UVERA_PASSWORD: ${{ secrets.UVERA_PASSWORD }}
+          UVERA_ACCESS_TOKEN_2: ${{ secrets.UVERA_ACCESS_TOKEN_2 }}
+          UVERA_REFRESH_TOKEN_2: ${{ secrets.UVERA_REFRESH_TOKEN_2 }}
+          UVERA_EMAIL_2: ${{ secrets.UVERA_EMAIL_2 }}
+          UVERA_PASSWORD_2: ${{ secrets.UVERA_PASSWORD_2 }}
           TRYCENA_DB_JWT: ${{ secrets.TRYCENA_DB_JWT }}
           TRYCENA_SESSION_ID: ${{ secrets.TRYCENA_SESSION_ID }}
           ARK_API_KEY: ${{ secrets.ARK_API_KEY }}
