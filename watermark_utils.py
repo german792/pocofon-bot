@@ -35,9 +35,9 @@ GITHUB_REPO = os.getenv("GITHUB_REPOSITORY") or "german792/pocofon-bot2"
 WATERMARK_PRESETS: Dict[str, Dict[str, Any]] = {
     "poco": {
         "id": "poco",
-        "label": "🟢 Наша (POCO AI)",
+        "label": "🎄 Наша (POCO AI)",
         "short": "POCO AI",
-        "desc": "Фирменный оранжевый POCO + зелёная сетка",
+        "desc": "Новогодний POCO с шапкой и гирляндой + зелёная сетка",
         "width_scale": 1.0,
         "still_ss": "3.0",
         "candidates": [
