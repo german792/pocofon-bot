@@ -1,14 +1,19 @@
 name: POCO AI Bot 24/7
 
-# Один бот за раз: новый запуск сам останавливает старый.
+# Один бот за раз: push/ручной запуск сразу обновляют бота, а schedule ждёт в очереди без обрыва текущего цикла.
 concurrency:
   group: poco-ai-bot
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+  schedule:
+    # Нативный 24/7-конвейер без зависимости от GH_PAT:
+    # каждые 30 мин ставит в очередь сменщика (cancel-in-progress: false) —
+    # как только 5ч 25м цикл завершается, следующий стартует мгновенно.
+    - cron: '*/30 * * * *'
 
 permissions:
   contents: read
