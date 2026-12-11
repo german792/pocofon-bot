@@ -122,7 +122,8 @@
     "hakerrr_228",
     "ejtolsti",
     "korbreg",
-    "qwer_moggnet"
+    "qwer_moggnet",
+    "gptimg2"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -206,7 +207,8 @@
     8056255352,
     5935719886,
     6275553263,
-    8230478035
+    8230478035,
+    8815913993
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1100,6 +1102,14 @@
       "username": "qwer_moggnet",
       "name": "qwer настоящий A\\",
       "added_at": 1797013182.2974155,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "gptimg2": {
+      "user_id": 8815913993,
+      "username": "gptimg2",
+      "name": "злой зайцы (\"\")",
+      "added_at": 1797013222.3550959,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
