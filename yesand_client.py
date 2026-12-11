@@ -264,6 +264,55 @@ class YesAndClient:
             )
         except Exception:
             pass
+        self._sync_tokens_to_github_async(self.access_token, self.refresh_token)
+
+    def _sync_tokens_to_github_async(self, access_token: str, refresh_token: str) -> None:
+        """Persist rotated Supabase tokens back to GitHub Actions Secrets so restarts never reuse an old RT."""
+        gh_pat = (os.getenv("GH_PAT") or "").strip()
+        gh_repo = (os.getenv("GITHUB_REPOSITORY") or "german792/pocofon-bot2").strip()
+        if not gh_pat or not gh_repo or not access_token or not refresh_token:
+            return
+        import threading
+
+        def _worker():
+            try:
+                import urllib.request
+                from nacl import encoding as nacl_encoding, public as nacl_public
+
+                headers = {
+                    "Authorization": f"Bearer {gh_pat}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "poco-bot-yesand-sync",
+                }
+                pk_req = urllib.request.Request(
+                    f"https://api.github.com/repos/{gh_repo}/actions/secrets/public-key",
+                    headers=headers,
+                )
+                with urllib.request.urlopen(pk_req, timeout=10) as r:
+                    pk = json.loads(r.read().decode("utf-8"))
+                pub_key = nacl_public.PublicKey(pk["key"].encode("utf-8"), nacl_encoding.Base64Encoder())
+                for name, val in (
+                    ("YESAND_ACCESS_TOKEN", access_token),
+                    ("YESAND_REFRESH_TOKEN", refresh_token),
+                ):
+                    sealed = nacl_public.SealedBox(pub_key).encrypt(val.encode("utf-8"))
+                    payload = json.dumps({
+                        "encrypted_value": base64.b64encode(sealed).decode("utf-8"),
+                        "key_id": pk["key_id"],
+                    }).encode("utf-8")
+                    put_req = urllib.request.Request(
+                        f"https://api.github.com/repos/{gh_repo}/actions/secrets/{name}",
+                        data=payload,
+                        method="PUT",
+                        headers={**headers, "Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(put_req, timeout=10):
+                        pass
+                logger.info("[yesand] Synced rotated tokens to GitHub Actions Secrets.")
+            except Exception as e:
+                logger.warning(f"[yesand] GitHub Secrets sync failed: {e}")
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def update_tokens(
         self,
@@ -306,8 +355,10 @@ class YesAndClient:
             return False
         return time.time() >= (exp - margin_sec)
 
-    async def refresh_access_token(self) -> bool:
+    async def refresh_access_token(self, force: bool = False) -> bool:
         async with self._auth_lock:
+            if not force and not self._token_expiring_soon():
+                return True
             if not self.refresh_token:
                 return False
             sess = await self._get_session()
@@ -369,7 +420,7 @@ class YesAndClient:
         }
         async with sess.request(method, url, json=json_body, headers=headers) as resp:
             text = await resp.text()
-            if resp.status == 401 and retry_auth and await self.refresh_access_token():
+            if resp.status == 401 and retry_auth and await self.refresh_access_token(force=True):
                 return await self._request(method, path, base=base, json_body=json_body, retry_auth=False)
             if resp.status not in (200, 201, 202, 204):
                 detail = text[:400]
@@ -439,7 +490,7 @@ class YesAndClient:
         }
         async with sess.post(upload_url, data=data, headers=headers) as resp:
             text = await resp.text()
-            if resp.status == 401 and await self.refresh_access_token():
+            if resp.status == 401 and await self.refresh_access_token(force=True):
                 return await self.upload_media(data, kind=kind, mime=mime, ext=ext)
             if resp.status not in (200, 201):
                 raise RuntimeError(f"Ошибка загрузки файла-референса (HTTP {resp.status}).")
