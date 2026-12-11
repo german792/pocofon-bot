@@ -120,7 +120,8 @@
     "gtacreatormods",
     "gptimg27",
     "hakerrr_228",
-    "ejtolsti"
+    "ejtolsti",
+    "korbreg"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -202,7 +203,8 @@
     9226636726,
     8883023428,
     8056255352,
-    5935719886
+    5935719886,
+    6275553263
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1080,6 +1082,14 @@
       "username": "EjTolsti",
       "name": "𝕰𝖏 𝕿𝖔𝖑𝖘𝖙𝖎 #HOI4",
       "added_at": 1797005847.6743634,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "korbreg": {
+      "user_id": 6275553263,
+      "username": "korbreg",
+      "name": "Граф граффити",
+      "added_at": 1797012076.0196888,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
