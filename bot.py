@@ -315,9 +315,12 @@ def render_watermark_menu(
     from_draft: bool = False,
 ) -> Tuple[str, InlineKeyboardMarkup]:
     """Render the interactive watermark selection menu."""
-    cur_id = watermark_utils.get_user_watermark_id(user_id)
+    is_adm = bool(user and user_access.is_admin(user))
+    uname = getattr(user, "username", None) if user else None
+    can_no_wm = watermark_utils.can_user_disable_watermark(user_id=user_id, username=uname, is_admin=is_adm)
+    cur_id = watermark_utils.get_user_watermark_id(user_id, username=uname, is_admin=is_adm)
     def_id = watermark_utils.get_default_watermark_id()
-    cur_info = watermark_utils.get_watermark_info(cur_id, user_id=user_id)
+    cur_info = watermark_utils.get_watermark_info(cur_id, user_id=user_id, username=uname, is_admin=is_adm)
     presets = watermark_utils.list_available_watermarks()
     draft = user_drafts.get(user_id)
     badge_on = is_draft_watermark_username_on(draft, user_id)
@@ -331,6 +334,17 @@ def render_watermark_menu(
         "Выберите нужный водяной знак ниже — он сразу применится ко всем вашим новым генерациям:",
     ]
     rows: List[List[InlineKeyboardButton]] = []
+    if can_no_wm:
+        is_none_on = cur_id == watermark_utils.NO_WATERMARK_ID
+        rows.append([
+            cbtn(
+                watermark_utils.NO_WATERMARK_PRESET["label"],
+                callback_data=f"wm_set:{watermark_utils.NO_WATERMARK_ID}:{user_id}",
+                icon_key="check" if is_none_on else "ban",
+                fallback_emoji="✅" if is_none_on else "🚫",
+                style="success" if is_none_on else None,
+            )
+        ])
     if presets:
         first_p = presets[0]
         is_first_on = first_p["id"] == cur_id
@@ -361,7 +375,7 @@ def render_watermark_menu(
 
     rows.append([watermark_username_button(user_id, draft=draft, wide=True)])
     rows.append([cbtn("Превью всех ватермарок", callback_data=f"wm_preview:{user_id}", icon_key="spark", fallback_emoji="👁", style="primary")])
-    if user and user_access.is_admin(user) and cur_id != def_id:
+    if is_adm and cur_id != def_id and cur_id != watermark_utils.NO_WATERMARK_ID:
         rows.append([
             cbtn(
                 f"Сделать «{cur_info['short']}» общей по умолчанию",
@@ -1474,8 +1488,19 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
     )
 
     wm_owner = int(draft.get("owner_id") or 0)
-    wm_info = watermark_utils.get_watermark_info(draft.get("watermark_id"), user_id=wm_owner or None)
-    wm_badge_note = " + @username" if is_draft_watermark_username_on(draft, wm_owner) else ""
+    wm_owner_name = draft.get("user_name")
+    wm_owner_adm = watermark_utils._is_admin_hint(wm_owner or None, wm_owner_name)
+    wm_info = watermark_utils.get_watermark_info(
+        draft.get("watermark_id"),
+        user_id=wm_owner or None,
+        username=wm_owner_name,
+        is_admin=wm_owner_adm,
+    )
+    wm_badge_note = (
+        " + @username"
+        if wm_info.get("id") != watermark_utils.NO_WATERMARK_ID and is_draft_watermark_username_on(draft, wm_owner)
+        else ""
+    )
     cost = calculate_credit_cost(cur_model, dur, res, generate_audio=audio)
     cost_line = (
         f"{ce('card', '💳')} <b>Стоимость:</b> ~{cost} кредитов\n"
@@ -1787,7 +1812,11 @@ def create_draft_for_user(
         "ref_video_ratio": prev_rv_ratio,
         "owner_id": user_id,
         "user_name": user_name,
-        "watermark_id": watermark_utils.get_user_watermark_id(user_id),
+        "watermark_id": watermark_utils.get_user_watermark_id(
+            user_id,
+            username=user_name,
+            is_admin=watermark_utils._is_admin_hint(user_id, user_name),
+        ),
         "watermark_username": watermark_utils.get_user_watermark_username_enabled(user_id),
         "original_message_id": message_id,
         "menu_message_id": None,
@@ -2131,6 +2160,9 @@ async def handle_admin_auth_command(message: Message, command: CommandObject):
             f"{ce('spark', '✨')} Теперь вам доступны команды:\n"
             f"• <code>/genkey [заметка]</code> — генерация ключа доступа\n"
             f"• <code>/keys</code> — просмотр активных ключей\n"
+            f"• <code>/nowm @user</code> — разрешить видео без ватермарки\n"
+            f"• <code>/unnowm @user</code> — забрать право без ватермарки\n"
+            f"• <code>/nowmlist</code> — список пользователей без ватермарки\n"
             f"• <code>/token [токен]</code> — обновление токена сессии",
             parse_mode="HTML",
         )
@@ -2430,6 +2462,172 @@ async def handle_allow_user_callback(call: CallbackQuery):
         pass
 
     await call.answer("✅ Доступ пользователю открыт!", show_alert=False)
+
+
+@router.message(Command("nowm", "nowatermark", "безватермарки", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_grant_no_watermark_command(message: Message, command: CommandObject):
+    """Admin command: grant a user permission to generate videos/images without a watermark."""
+    user = message.from_user
+    if not user_access.is_admin(user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    added_by_str = f"@{user.username}" if (user and user.username) else (user.full_name if user else "admin")
+    arg = (command.args or "").strip()
+
+    if arg.lower() in ("list", "список", "all"):
+        await handle_list_no_watermark_command(message)
+        return
+
+    tokens = [t.strip(",; ") for t in arg.split() if t.strip(",; ")]
+    if len(tokens) > 1:
+        results = []
+        for tok in tokens:
+            known_uid = user_access.lookup_user_id(tok)
+            ok, rmsg = watermark_utils.grant_no_watermark(tok, user_id=known_uid)
+            results.append(rmsg)
+            if ok and known_uid and known_uid != user.id:
+                try:
+                    await message.bot.send_message(
+                        chat_id=known_uid,
+                        text=(
+                            f"🎉 <b>Администратор {added_by_str} выдал вам возможность делать видео и фото без ватермарки!</b>\n\n"
+                            f"🚫 Режим <b>«Без ватермарки»</b> уже включён для ваших новых генераций.\n"
+                            f"Переключить обратно на любую ватермарку можно в любое время через /wm."
+                        ),
+                        parse_mode="HTML",
+                    )
+                except Exception:
+                    pass
+        await message.reply("\n".join(results), parse_mode="HTML")
+        return
+
+    target_user: Optional[User] = None
+    if not arg and message.reply_to_message:
+        if getattr(message.reply_to_message, "forward_from", None):
+            target_user = message.reply_to_message.forward_from
+        elif getattr(message.reply_to_message, "from_user", None):
+            target_user = message.reply_to_message.from_user
+        if target_user and target_user.is_bot:
+            await message.reply("⚠️ Нельзя выдать доступ боту. Ответьте на сообщение реального пользователя.")
+            return
+
+    if not arg and not target_user:
+        await message.reply(
+            "ℹ️ <b>Как разрешить пользователю видео без ватермарки:</b>\n"
+            "• <code>/nowm @username</code> — по юзернейму\n"
+            "• <code>/nowm 123456789</code> — по Telegram ID\n"
+            "• Ответьте <code>/nowm</code> на сообщение пользователя\n\n"
+            "• <code>/unnowm @username</code> — забрать право\n"
+            "• <code>/nowmlist</code> — список всех с доступом без ватермарки",
+            parse_mode="HTML",
+        )
+        return
+
+    target_uid = target_user.id if target_user else user_access.lookup_user_id(arg)
+    target_uname = target_user.username if target_user else None
+    ok, reply_msg = watermark_utils.grant_no_watermark(
+        identifier=arg,
+        user_id=target_uid,
+        username=target_uname,
+        auto_enable=True,
+    )
+    if ok and target_uid and target_uid in user_drafts:
+        user_drafts[target_uid]["watermark_id"] = watermark_utils.NO_WATERMARK_ID
+    await message.reply(reply_msg, parse_mode="HTML")
+
+    if ok and target_uid and target_uid != user.id:
+        try:
+            await message.bot.send_message(
+                chat_id=target_uid,
+                text=(
+                    f"🎉 <b>Администратор {added_by_str} выдал вам возможность делать видео и фото без ватермарки!</b>\n\n"
+                    f"🚫 Режим <b>«Без ватермарки»</b> уже включён для ваших новых генераций.\n"
+                    f"Переключить обратно на любую ватермарку можно в любое время через /wm."
+                ),
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+
+@router.message(Command("unnowm", "delnowm", "removenowm", "вернутьватермарку", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_revoke_no_watermark_command(message: Message, command: CommandObject):
+    """Admin command: revoke a user's permission to generate without a watermark."""
+    user = message.from_user
+    if not user_access.is_admin(user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    arg = (command.args or "").strip()
+    tokens = [t.strip(",; ") for t in arg.split() if t.strip(",; ")]
+    if len(tokens) > 1:
+        results = []
+        for tok in tokens:
+            known_uid = user_access.lookup_user_id(tok)
+            ok, rmsg = watermark_utils.revoke_no_watermark(tok, user_id=known_uid)
+            if ok and known_uid and known_uid in user_drafts:
+                user_drafts[known_uid]["watermark_id"] = watermark_utils.get_default_watermark_id()
+            results.append(rmsg)
+        await message.reply("\n".join(results), parse_mode="HTML")
+        return
+
+    target_user: Optional[User] = None
+    if not arg and message.reply_to_message:
+        if getattr(message.reply_to_message, "forward_from", None):
+            target_user = message.reply_to_message.forward_from
+        elif getattr(message.reply_to_message, "from_user", None):
+            target_user = message.reply_to_message.from_user
+
+    if not arg and not target_user:
+        await message.reply(
+            "ℹ️ Использование: <code>/unnowm @username</code>, <code>/unnowm ID</code> или ответом на сообщение.",
+            parse_mode="HTML",
+        )
+        return
+
+    target_uid = target_user.id if target_user else user_access.lookup_user_id(arg)
+    target_uname = target_user.username if target_user else None
+    ok, reply_msg = watermark_utils.revoke_no_watermark(
+        identifier=arg,
+        user_id=target_uid,
+        username=target_uname,
+    )
+    if ok and target_uid and target_uid in user_drafts:
+        user_drafts[target_uid]["watermark_id"] = watermark_utils.get_default_watermark_id()
+    await message.reply(reply_msg, parse_mode="HTML")
+
+
+@router.message(Command("nowmlist", "nowm_list", "безватермарки_список", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_list_no_watermark_command(message: Message):
+    """Admin command: list all users allowed to disable watermarks."""
+    if not user_access.is_admin(message.from_user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    grants = watermark_utils.list_no_watermark_grants()
+    unames = grants.get("usernames") or []
+    uids = grants.get("user_ids") or []
+    if not unames and not uids:
+        await message.reply(
+            "🚫 <b>Список «Без ватермарки» пока пуст.</b>\n\n"
+            "Выдать доступ: <code>/nowm @username</code> или ответом на сообщение.\n"
+            "<i>Администраторы могут отключать ватермарку себе в /wm в любой момент.</i>",
+            parse_mode="HTML",
+        )
+        return
+
+    lines = ["🚫 <b>Пользователи с доступом «Без ватермарки»:</b>\n"]
+    if unames:
+        lines.append("<b>Юзернеймы:</b>")
+        for u in unames:
+            lines.append(f"• @{html.escape(u)}")
+    if uids:
+        lines.append("\n<b>Telegram ID:</b>")
+        for uid in uids:
+            lines.append(f"• <code>{html.escape(uid)}</code>")
+    lines.append("\n<i>Выдать: <code>/nowm @user</code> · Забрать: <code>/unnowm @user</code></i>")
+    await message.reply("\n".join(lines), parse_mode="HTML")
 
 
 @router.callback_query(F.data.startswith("deny_user_btn:"))
@@ -2741,7 +2939,11 @@ async def launch_draft_generation_now(
     )
 
     user_name = draft.get("user_name") or get_user_display_name(user_obj)
-    wm_id = draft.get("watermark_id") or watermark_utils.get_user_watermark_id(owner_id)
+    is_adm_owner = bool(user_obj and user_access.is_admin(user_obj))
+    uname_owner = getattr(user_obj, "username", None) if user_obj else user_name
+    wm_id = draft.get("watermark_id") or watermark_utils.get_user_watermark_id(
+        owner_id, username=uname_owner, is_admin=is_adm_owner
+    )
     show_wm_user = is_draft_watermark_username_on(draft, owner_id)
 
     chips = [f"{duration} сек · {resolution} · {ratio}"]
@@ -2751,8 +2953,14 @@ async def launch_draft_generation_now(
         chips.append(f"{ce('cosmos', '🎭')} " + " ".join(f"@{h}" for h in used_cameos[:3]))
     if draft.get("ref_video"):
         chips.append(f"{ce('console', '🎞')} видео-реф (авто)")
-    wm_info = watermark_utils.get_watermark_info(wm_id, user_id=owner_id)
-    wm_chip = f"{wm_info['short']} + @username" if show_wm_user else wm_info["short"]
+    wm_info = watermark_utils.get_watermark_info(
+        wm_id, user_id=owner_id, username=uname_owner, is_admin=is_adm_owner
+    )
+    wm_chip = (
+        wm_info["short"]
+        if wm_info.get("id") == watermark_utils.NO_WATERMARK_ID
+        else (f"{wm_info['short']} + @username" if show_wm_user else wm_info["short"])
+    )
     chips.append(f"{ce('gem', '💧')} {wm_chip}")
     if quota_info and not user_access.is_admin(user_obj):
         chips.append(f"{ce('console', '📊')} осталось {quota_info['remaining']}/{quota_info['limit']}")
@@ -5101,12 +5309,19 @@ async def on_watermark_select(call: CallbackQuery):
     owner_id = int(uid_s)
     if not await verify_callback_owner(call, owner_id):
         return
-    chosen_id = watermark_utils.set_user_watermark_id(owner_id, wm_id)
+    is_adm = user_access.is_admin(call.from_user)
+    uname = getattr(call.from_user, "username", None)
+    if wm_id == watermark_utils.NO_WATERMARK_ID and not watermark_utils.can_user_disable_watermark(
+        user_id=owner_id, username=uname, is_admin=is_adm
+    ):
+        await call.answer("🔒 Режим без ватермарки выдаёт администратор", show_alert=True)
+        return
+    chosen_id = watermark_utils.set_user_watermark_id(owner_id, wm_id, username=uname, is_admin=is_adm)
     draft = user_drafts.get(owner_id)
     if draft is not None:
         draft["watermark_id"] = chosen_id
 
-    info = watermark_utils.get_watermark_info(chosen_id, user_id=owner_id)
+    info = watermark_utils.get_watermark_info(chosen_id, user_id=owner_id, username=uname, is_admin=is_adm)
     has_back_btn = bool(
         call.message.reply_markup
         and any(
@@ -6484,7 +6699,11 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
         music_lyrics=draft.get("music_lyrics", "") if menu_mode == "music" else "",
         music_specs=music_specs if menu_mode == "music" else {},
         motion_orient=motion_orient,
-        watermark_id=draft.get("watermark_id") or watermark_utils.get_user_watermark_id(call.from_user.id),
+        watermark_id=draft.get("watermark_id") or watermark_utils.get_user_watermark_id(
+            call.from_user.id,
+            username=getattr(call.from_user, "username", None),
+            is_admin=user_access.is_admin(call.from_user),
+        ),
         show_watermark_username=is_draft_watermark_username_on(draft, call.from_user.id),
     )
 

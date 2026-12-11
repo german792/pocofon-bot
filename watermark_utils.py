@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 import urllib.request
@@ -26,6 +27,17 @@ SHOW_USERNAME_BADGE = False
 WEBM_CYCLE_SEC = 5.0
 
 DEFAULT_WATERMARK_ID = "poco"
+NO_WATERMARK_ID = "none"
+NO_WATERMARK_PRESET: Dict[str, Any] = {
+    "id": NO_WATERMARK_ID,
+    "label": "🚫 Без ватермарки",
+    "short": "Без ватермарки",
+    "desc": "Чистое видео и фото без водяного знака",
+    "width_scale": 1.0,
+    "still_ss": "0.0",
+    "overlay_mode": "none",
+    "candidates": [],
+}
 WATERMARK_PREFS_FILE = BASE_DIR / "data" / "watermark_prefs.json"
 WATERMARK_PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
 
@@ -173,6 +185,9 @@ def _fetch_prefs_from_github_once() -> None:
                     "default": gh_data.get("default", DEFAULT_WATERMARK_ID),
                     "users": dict(gh_data.get("users") or {}),
                     "user_badge": dict(gh_data.get("user_badge") or {}),
+                    "no_wm_user_ids": [str(x) for x in (gh_data.get("no_wm_user_ids") or []) if str(x).strip()],
+                    "no_wm_usernames": [str(x).lstrip("@").lower() for x in (gh_data.get("no_wm_usernames") or []) if str(x).strip()],
+                    "no_wm_pending_usernames": [str(x).lstrip("@").lower() for x in (gh_data.get("no_wm_pending_usernames") or []) if str(x).strip()],
                 }
                 WATERMARK_PREFS_FILE.write_text(json.dumps(_prefs_cache, indent=2, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
@@ -229,7 +244,14 @@ def _load_prefs() -> Dict[str, Any]:
         _fetch_prefs_from_github_once()
         if _prefs_cache is not None:
             return _prefs_cache
-        data: Dict[str, Any] = {"default": DEFAULT_WATERMARK_ID, "users": {}, "user_badge": {}}
+        data: Dict[str, Any] = {
+            "default": DEFAULT_WATERMARK_ID,
+            "users": {},
+            "user_badge": {},
+            "no_wm_user_ids": [],
+            "no_wm_usernames": [],
+            "no_wm_pending_usernames": [],
+        }
         if WATERMARK_PREFS_FILE.exists():
             try:
                 raw = json.loads(WATERMARK_PREFS_FILE.read_text(encoding="utf-8"))
@@ -237,6 +259,9 @@ def _load_prefs() -> Dict[str, Any]:
                     data["default"] = raw.get("default", DEFAULT_WATERMARK_ID)
                     data["users"] = dict(raw.get("users") or {})
                     data["user_badge"] = dict(raw.get("user_badge") or {})
+                    data["no_wm_user_ids"] = [str(x) for x in (raw.get("no_wm_user_ids") or []) if str(x).strip()]
+                    data["no_wm_usernames"] = [str(x).lstrip("@").lower() for x in (raw.get("no_wm_usernames") or []) if str(x).strip()]
+                    data["no_wm_pending_usernames"] = [str(x).lstrip("@").lower() for x in (raw.get("no_wm_pending_usernames") or []) if str(x).strip()]
             except Exception as e:
                 logger.warning(f"Failed to read {WATERMARK_PREFS_FILE}: {e}")
         _prefs_cache = data
@@ -293,17 +318,194 @@ def set_default_watermark_id(watermark_id: str) -> str:
     return watermark_id
 
 
-def get_user_watermark_id(user_id: Optional[int] = None) -> str:
+def _clean_username(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    s = html.unescape(re.sub(r"<[^>]+>", "", str(raw))).strip()
+    if s.startswith("@"):
+        s = s[1:]
+    if " " in s or not s:
+        return ""
+    return s.lower()
+
+
+def can_user_disable_watermark(
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    is_admin: bool = False,
+) -> bool:
+    """Return True if the user is an admin or was granted no-watermark permission."""
+    if is_admin:
+        return True
     data = _load_prefs()
-    if user_id is not None:
-        u_choice = (data.get("users") or {}).get(str(user_id))
+    uid_str = str(user_id) if user_id is not None else ""
+    if uid_str and uid_str in (data.get("no_wm_user_ids") or []):
+        return True
+    uname = _clean_username(username)
+    if uname and uname in (data.get("no_wm_usernames") or []):
+        return True
+    return False
+
+
+def grant_no_watermark(
+    identifier: str = "",
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    auto_enable: bool = True,
+) -> Tuple[bool, str]:
+    """Grant a user permission to generate videos/images without a watermark."""
+    raw = (identifier or "").strip()
+    uid_str = str(user_id) if user_id is not None else ""
+    uname = _clean_username(username)
+
+    if raw:
+        if not uid_str and raw.lstrip("-").isdigit():
+            uid_str = raw
+        elif not uname and (raw.startswith("@") or re.fullmatch(r"[A-Za-z0-9_]{3,64}", raw)):
+            uname = _clean_username(raw)
+
+    if not uid_str and not uname:
+        return False, "⚠️ Укажите @username, Telegram ID или ответьте на сообщение пользователя."
+
+    with _prefs_lock:
+        data = _load_prefs()
+        uid_list = data.setdefault("no_wm_user_ids", [])
+        un_list = data.setdefault("no_wm_usernames", [])
+        pend_list = data.setdefault("no_wm_pending_usernames", [])
+
+        added = False
+        if uid_str and uid_str not in uid_list:
+            uid_list.append(uid_str)
+            added = True
+        if uname and uname not in un_list:
+            un_list.append(uname)
+            added = True
+
+        if auto_enable:
+            if uid_str:
+                data.setdefault("users", {})[uid_str] = NO_WATERMARK_ID
+                if uname and uname in pend_list:
+                    pend_list.remove(uname)
+            elif uname and uname not in pend_list:
+                pend_list.append(uname)
+
+        _save_prefs(data)
+
+    label = f"@{uname}" if uname else f"ID <code>{uid_str}</code>"
+    if uid_str and uname:
+        label = f"@{uname} (<code>{uid_str}</code>)"
+    if added:
+        return True, f"✅ Пользователю {label} выдано право делать видео и фото <b>без ватермарки</b> (режим уже включён)."
+    return True, f"ℹ️ У пользователя {label} уже есть доступ <b>без ватермарки</b> (режим включён)."
+
+
+def revoke_no_watermark(
+    identifier: str = "",
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Revoke no-watermark permission and restore default watermark."""
+    raw = (identifier or "").strip()
+    uid_str = str(user_id) if user_id is not None else ""
+    uname = _clean_username(username)
+
+    if raw:
+        if not uid_str and raw.lstrip("-").isdigit():
+            uid_str = raw
+        elif not uname and (raw.startswith("@") or re.fullmatch(r"[A-Za-z0-9_]{3,64}", raw)):
+            uname = _clean_username(raw)
+
+    if not uid_str and not uname:
+        return False, "⚠️ Укажите @username, Telegram ID или ответьте на сообщение пользователя."
+
+    with _prefs_lock:
+        data = _load_prefs()
+        uid_list = data.setdefault("no_wm_user_ids", [])
+        un_list = data.setdefault("no_wm_usernames", [])
+        pend_list = data.setdefault("no_wm_pending_usernames", [])
+        users_map = data.setdefault("users", {})
+
+        removed = False
+        if uid_str and uid_str in uid_list:
+            uid_list.remove(uid_str)
+            removed = True
+        if uname and uname in un_list:
+            un_list.remove(uname)
+            removed = True
+        if uname and uname in pend_list:
+            pend_list.remove(uname)
+        if uid_str and users_map.get(uid_str) == NO_WATERMARK_ID:
+            users_map[uid_str] = get_default_watermark_id()
+            removed = True
+
+        if removed:
+            _save_prefs(data)
+
+    label = f"@{uname}" if uname else f"ID <code>{uid_str}</code>"
+    if uid_str and uname:
+        label = f"@{uname} (<code>{uid_str}</code>)"
+    if removed:
+        return True, f"🚫 У пользователя {label} отозвано право без ватермарки — возвращена стандартная ватермарка."
+    return False, f"ℹ️ У пользователя {label} не было разрешения на генерацию без ватермарки."
+
+
+def list_no_watermark_grants() -> Dict[str, List[str]]:
+    """Return lists of user IDs and usernames granted no-watermark access."""
+    data = _load_prefs()
+    return {
+        "user_ids": list(data.get("no_wm_user_ids") or []),
+        "usernames": list(data.get("no_wm_usernames") or []),
+    }
+
+
+def get_user_watermark_id(
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    is_admin: bool = False,
+) -> str:
+    data = _load_prefs()
+    uid_str = str(user_id) if user_id is not None else ""
+    uname = _clean_username(username)
+
+    # Auto-bind pending @username grant to user_id on first interaction
+    if uid_str and uname:
+        un_list = data.get("no_wm_usernames") or []
+        pend_list = data.get("no_wm_pending_usernames") or []
+        if uname in un_list:
+            changed = False
+            with _prefs_lock:
+                uid_list = data.setdefault("no_wm_user_ids", [])
+                if uid_str not in uid_list:
+                    uid_list.append(uid_str)
+                    changed = True
+                if uname in pend_list:
+                    pend_list.remove(uname)
+                    data.setdefault("users", {})[uid_str] = NO_WATERMARK_ID
+                    changed = True
+                if changed:
+                    _save_prefs(data)
+
+    if uid_str:
+        u_choice = (data.get("users") or {}).get(uid_str)
+        if u_choice == NO_WATERMARK_ID:
+            if can_user_disable_watermark(user_id=user_id, username=username, is_admin=is_admin):
+                return NO_WATERMARK_ID
+            return get_default_watermark_id()
         if u_choice in WATERMARK_PRESETS and _resolve_preset_file(u_choice) is not None:
             return u_choice
     return get_default_watermark_id()
 
 
-def set_user_watermark_id(user_id: int, watermark_id: str) -> str:
-    if watermark_id not in WATERMARK_PRESETS or _resolve_preset_file(watermark_id) is None:
+def set_user_watermark_id(
+    user_id: int,
+    watermark_id: str,
+    username: Optional[str] = None,
+    is_admin: bool = False,
+) -> str:
+    if watermark_id == NO_WATERMARK_ID:
+        if not can_user_disable_watermark(user_id=user_id, username=username, is_admin=is_admin):
+            watermark_id = DEFAULT_WATERMARK_ID
+    elif watermark_id not in WATERMARK_PRESETS or _resolve_preset_file(watermark_id) is None:
         watermark_id = DEFAULT_WATERMARK_ID
     with _prefs_lock:
         data = _load_prefs()
@@ -328,14 +530,29 @@ def set_user_watermark_username_enabled(user_id: int, enabled: bool) -> bool:
     return flag
 
 
-def resolve_watermark_id(watermark_id: Optional[str] = None, user_id: Optional[int] = None) -> str:
+def resolve_watermark_id(
+    watermark_id: Optional[str] = None,
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    is_admin: bool = False,
+) -> str:
+    if watermark_id == NO_WATERMARK_ID:
+        if user_id is None or can_user_disable_watermark(user_id=user_id, username=username, is_admin=is_admin):
+            return NO_WATERMARK_ID
     if watermark_id and watermark_id in WATERMARK_PRESETS and _resolve_preset_file(watermark_id) is not None:
         return watermark_id
-    return get_user_watermark_id(user_id)
+    return get_user_watermark_id(user_id=user_id, username=username, is_admin=is_admin)
 
 
-def get_watermark_info(watermark_id: Optional[str] = None, user_id: Optional[int] = None) -> Dict[str, Any]:
-    pid = resolve_watermark_id(watermark_id, user_id)
+def get_watermark_info(
+    watermark_id: Optional[str] = None,
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    is_admin: bool = False,
+) -> Dict[str, Any]:
+    pid = resolve_watermark_id(watermark_id, user_id=user_id, username=username, is_admin=is_admin)
+    if pid == NO_WATERMARK_ID:
+        return NO_WATERMARK_PRESET
     return WATERMARK_PRESETS.get(pid, WATERMARK_PRESETS[DEFAULT_WATERMARK_ID])
 
 
@@ -676,6 +893,26 @@ async def remove_gemini_watermark(
     return False
 
 
+def _is_admin_hint(user_id: Optional[int] = None, username: Optional[str] = None) -> bool:
+    """Best-effort check whether user_id/username belongs to a bot admin."""
+    try:
+        import config
+        if user_id is not None and int(user_id) in getattr(config, "ADMIN_TELEGRAM_IDS", []):
+            return True
+        uname = _clean_username(username)
+        if uname and uname in [str(u).lower() for u in getattr(config, "ADMIN_TELEGRAM_USERNAMES", [])]:
+            return True
+    except Exception:
+        pass
+    try:
+        import user_access
+        if user_id is not None and int(user_id) in (user_access.get_admin_user_ids() or []):
+            return True
+    except Exception:
+        pass
+    return False
+
+
 async def apply_watermark(
     input_path: Path,
     output_path: Path,
@@ -692,8 +929,48 @@ async def apply_watermark(
     cycling corners every time the watermark disappears (every 5.0s).
     Optionally muxes an audio reference onto the final video.
     """
-    preset = get_watermark_info(watermark_id=watermark_id, user_id=user_id)
-    watermark_src = get_watermark_src(watermark_id=watermark_id, user_id=user_id)
+    is_adm = _is_admin_hint(user_id=user_id, username=username)
+    resolved_id = resolve_watermark_id(watermark_id=watermark_id, user_id=user_id, username=username, is_admin=is_adm)
+    has_audio_ref = audio_ref_path is not None and audio_ref_path.exists() and audio_ref_path.stat().st_size > 0
+    dur_args = ["-t", str(target_duration)] if target_duration and target_duration > 0 else []
+
+    if resolved_id == NO_WATERMARK_ID:
+        if not has_audio_ref and not strip_gemini_watermark:
+            try:
+                shutil.copy2(input_path, output_path)
+                logger.info(f"Watermark disabled for user {user_id}; copied clean video -> {output_path}")
+                return True
+            except Exception as e:
+                logger.warning(f"Clean video copy failed: {e}")
+                return False
+
+        ffmpeg_timeout = max(120.0, float(target_duration or 15) * 6.0)
+        cmd_clean = ["ffmpeg", "-y", "-i", str(input_path)]
+        if has_audio_ref:
+            cmd_clean.extend(["-stream_loop", "-1", "-i", str(audio_ref_path)])
+        if strip_gemini_watermark:
+            vw, vh = await get_media_dimensions(input_path)
+            gx, gy, gw, gh = calculate_gemini_delogo_rect(vw, vh, corner=gemini_corner)
+            cmd_clean.extend([
+                "-vf", f"scale=trunc(iw/2)*2:trunc(ih/2)*2,delogo=x={gx}:y={gy}:w={gw}:h={gh}",
+                "-map", "0:v:0",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20",
+            ])
+        else:
+            cmd_clean.extend(["-map", "0:v:0", "-c:v", "copy"])
+        if has_audio_ref:
+            cmd_clean.extend(["-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest", *dur_args, str(output_path)])
+        else:
+            cmd_clean.extend(["-map", "0:a?", "-c:a", "copy", *dur_args, str(output_path)])
+        rc, err = await _run_ffmpeg_command(cmd_clean, timeout=ffmpeg_timeout)
+        if rc == 0 and output_path.exists() and output_path.stat().st_size > 0:
+            logger.info(f"Clean video (no watermark) ready at {output_path}")
+            return True
+        logger.warning(f"Clean video FFmpeg pass failed (rc={rc}): {err[-250:]}")
+        return False
+
+    preset = get_watermark_info(watermark_id=resolved_id, user_id=user_id, username=username, is_admin=is_adm)
+    watermark_src = get_watermark_src(watermark_id=resolved_id, user_id=user_id)
     if not watermark_src.exists():
         logger.warning(f"Watermark file not found at {watermark_src}, skipping overlay.")
         return False
@@ -914,8 +1191,19 @@ async def apply_watermark_image(
     show_username: Optional[bool] = None,
 ) -> bool:
     """Overlays the selected watermark + optional username badge onto a static image file."""
-    preset = get_watermark_info(watermark_id=watermark_id, user_id=user_id)
-    watermark_src = get_watermark_src(watermark_id=watermark_id, user_id=user_id)
+    is_adm = _is_admin_hint(user_id=user_id, username=username)
+    resolved_id = resolve_watermark_id(watermark_id=watermark_id, user_id=user_id, username=username, is_admin=is_adm)
+    if resolved_id == NO_WATERMARK_ID:
+        try:
+            shutil.copy2(input_path, output_path)
+            logger.info(f"Image watermark disabled for user {user_id}; copied clean image -> {output_path}")
+            return True
+        except Exception as e:
+            logger.warning(f"Clean image copy failed: {e}")
+            return False
+
+    preset = get_watermark_info(watermark_id=resolved_id, user_id=user_id, username=username, is_admin=is_adm)
+    watermark_src = get_watermark_src(watermark_id=resolved_id, user_id=user_id)
     if not watermark_src.exists():
         logger.warning(f"Watermark file not found at {watermark_src}, skipping overlay.")
         return False
