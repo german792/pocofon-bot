@@ -1439,8 +1439,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             else "Шаг 1 из 3: Выберите модель для видео"
         )
         vref_tip = (
-            f"{ce('idea', '💡')} <i>Показаны только модели с рабочей поддержкой видео-референсов. "
-            f"Если в промпте написать «замени…», видео запустится сразу автоматически!</i>\n"
+            f"{ce('idea', '💡')} <i>Показаны модели с поддержкой видео-референсов — выберите нужную модель и параметры.</i>\n"
             if has_ref_video
             else ""
         )
@@ -3397,13 +3396,7 @@ async def process_video_media_batch(
         draft, video_bytes, user_id, source_msg=video_msg, wants_omni=wants_omni
     )
 
-    # Auto-launch immediately if user explicitly wrote a replace intent ("замени...", "заменяй...", "поменяй...")
-    if user_wrote_prompt and has_video_replace_intent(clean_prompt):
-        launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
-        if launched:
-            return
-
-    # Show/update ONE single menu window (no duplicate "Видео-референс принят!" window)
+    # Show/update ONE single menu window so the user can choose the model and settings
     await show_or_update_menu(message, bot, draft, user_id)
 
 
@@ -3576,15 +3569,6 @@ async def process_photo_batch(
             f"[refs] draft of user {user_id}: model={draft.get('model_key')} "
             f"now {len(draft['ref_images'])} ref(s) (total stored: {len(all_refs)})"
         )
-        if (
-            queue is not None
-            and draft.get("ref_video")
-            and clean_prompt
-            and has_video_replace_intent(clean_prompt)
-        ):
-            launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
-            if launched:
-                return
         await show_or_update_menu(message, bot, draft, user_id)
         return
 
@@ -3945,10 +3929,6 @@ async def handle_video_command(message: Message, command: CommandObject, bot: Bo
             user_id,
             source_msg=message.reply_to_message,
         )
-        if user_wrote_video_prompt and has_video_replace_intent(prompt_args):
-            launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
-            if launched:
-                return
     elif reply_audio:
         cur_m = draft.get("model_key", DEFAULT_MODEL)
         if not MODELS.get(cur_m, {}).get("audio_ref"):
@@ -5514,10 +5494,6 @@ async def handle_text(message: Message, bot: Bot, state: FSMContext, queue: Gene
         if fresh_draft(user_id) is not None:
             draft = user_drafts[user_id]
             draft["prompt"] = clean_prompt
-            if draft.get("ref_video") and has_video_replace_intent(clean_prompt):
-                launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
-                if launched:
-                    return
             await show_or_update_menu(message, bot, draft, user_id)
             return
 
@@ -5545,10 +5521,6 @@ async def handle_text(message: Message, bot: Bot, state: FSMContext, queue: Gene
     if fresh_draft(user_id) is not None:
         draft = user_drafts[user_id]
         draft["prompt"] = text
-        if draft.get("ref_video") and has_video_replace_intent(text):
-            launched = await launch_draft_generation_now(message, bot, message.from_user, draft, queue)
-            if launched:
-                return
         await show_or_update_menu(message, bot, draft, user_id)
         return
 
@@ -6061,9 +6033,8 @@ async def on_clear_video_ref(call: CallbackQuery):
 @router.callback_query(F.data.startswith("video_hint:"))
 async def on_video_hint(call: CallbackQuery):
     await call.answer(
-        "🎞 Отправьте видео, кружочек или GIF (до 20 МБ, 2–15с) — можно сразу вместе с фото одним альбомом!\n"
-        "Рабочие модели: MiniMax H3 / Highspeed / Fast / Lite.\n"
-        "Если написать в промпте «замени…», видео запустится сразу с авто-форматом и длительностью!",
+        "🎞 Отправьте видео, кружочек или GIF (до 20 МБ, 2–30с) — можно сразу вместе с фото одним альбомом!\n"
+        "Поддерживают: Seedance 2.5 / 2.5 Flash / 2.0 / 2.0 Fast, MiniMax H3 Max и Wan 3.0 Prime.",
         show_alert=True,
     )
 
