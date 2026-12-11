@@ -41,10 +41,16 @@ def translate_server_error(raw_err: str) -> str:
         return "Неизвестная ошибка сервера."
     import re
     raw_str = str(raw_err)
-    # Strip any [provider] tags or provider API prefixes
+    # Strip any [provider] tags, provider names, or internal URLs
     raw_str = re.sub(r"\[[^\]]+\]\s*", "", raw_str)
+    raw_str = re.sub(r"https?://\S+", "", raw_str, flags=re.I)
     raw_str = re.sub(r"\b[a-zA-Z0-9_-]+-direct\s+API\s+error:\s*", "", raw_str, flags=re.I)
-    raw_str = re.sub(r"\b(?:PromptWise|DaVinci|bytedance-direct|bytedance|fal\.ai|replicate|wavespeed)\b", "", raw_str, flags=re.I).strip()
+    raw_str = re.sub(
+        r"\b(?:YesAnd\s*Studio|YesAnd|inspova(?:\.ai)?|supabase(?:\.co)?|Uvera|PromptWise|DaVinci|LoreMotion|GenCPU|Trycena|bytedance-direct|bytedance|fal\.ai|replicate|wavespeed)\b",
+        "",
+        raw_str,
+        flags=re.I,
+    ).strip()
     low = raw_str.lower()
     if "temporarily unavailable" in low or "503 service temporarily unavailable" in low or "502 bad gateway" in low or "504 gateway" in low:
         return "Сервер этой модели временно перегружен. Пожалуйста, повторите запрос через несколько секунд или выберите другую модель!"

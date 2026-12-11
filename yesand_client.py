@@ -287,7 +287,7 @@ class YesAndClient:
         if self._token_expiring_soon():
             await self.refresh_access_token()
         if not self.access_token:
-            raise RuntimeError("YesAnd access_token is not configured (set YESAND_COOKIE or YESAND_ACCESS_TOKEN/YESAND_REFRESH_TOKEN).")
+            raise RuntimeError("Сессия генерации не настроена. Обратитесь к администратору.")
         return self.access_token
 
     async def _request(
@@ -325,7 +325,7 @@ class YesAndClient:
                         detail = d.get("message") or json.dumps(d, ensure_ascii=False)
                 except Exception:
                     pass
-                raise RuntimeError(f"YesAnd API {method} {path} HTTP {resp.status}: {detail}")
+                raise RuntimeError(f"Ошибка сервера генерации (HTTP {resp.status}): {detail}")
             if not text.strip():
                 return {}
             return json.loads(text)
@@ -344,7 +344,7 @@ class YesAndClient:
         created = await self._request("POST", "/projects/blank", base=CORE_API_BASE, json_body={})
         self.project_id = str(created.get("id") or created.get("slug") or "")
         if not self.project_id:
-            raise RuntimeError(f"YesAnd could not create blank project: {created}")
+            raise RuntimeError("Не удалось инициализировать рабочую сессию генерации.")
         self._save_cached_session()
         return self.project_id
 
@@ -385,7 +385,7 @@ class YesAndClient:
             if resp.status == 401 and await self.refresh_access_token():
                 return await self.upload_media(data, kind=kind, mime=mime, ext=ext)
             if resp.status not in (200, 201):
-                raise RuntimeError(f"YesAnd storage upload HTTP {resp.status}: {text[:300]}")
+                raise RuntimeError(f"Ошибка загрузки файла-референса (HTTP {resp.status}).")
 
         public_url = f"{SUPABASE_URL}/storage/v1/object/public/{SUPABASE_BUCKET}/{obj_path}"
         reg = await self._request("POST", "/uploads/register", json_body={"url": public_url, "kind": kind})
@@ -480,7 +480,7 @@ class YesAndClient:
             uploaded_audios.append({"url": a_url, "label": "Audio 1"})
 
         if status_cb:
-            await status_cb("Создаю задачу на YesAnd Studio...")
+            await status_cb("Запускаю генерацию на сервере...")
 
         node = await self._request("POST", f"/projects/{proj_id}/free", json_body={"ep": 1, "kind": "video", "x": 100, "y": 100})
         node_id = str(node["id"])
@@ -660,7 +660,7 @@ class YesAndClient:
             if node_id:
                 asyncio.create_task(self._cleanup_node(proj_id, node_id))
             self._task_meta.pop(task_id, None)
-            err = str(cur.get("error") or "Generation failed on YesAnd Studio")
+            err = str(cur.get("error") or "Генерация не удалась на сервере")
             if "\nTraceback" in err:
                 err = err.split("\nTraceback", 1)[0].strip()
             return {"status": "failed", "error": err}
@@ -686,7 +686,7 @@ class YesAndClient:
             headers["Authorization"] = f"Bearer {tok}"
         async with sess.get(url, headers=headers) as resp:
             if resp.status != 200:
-                raise RuntimeError(f"YesAnd download HTTP {resp.status} for {url[:80]}")
+                raise RuntimeError(f"Ошибка скачивания результата (HTTP {resp.status}).")
             return await resp.read()
 
     async def download_video(self, url: str) -> bytes:
