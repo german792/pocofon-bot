@@ -200,7 +200,8 @@
     7622735359,
     9226636726,
     8883023428,
-    8056255352
+    8056255352,
+    5935719886
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1062,6 +1063,14 @@
       "username": "Hakerrr_228",
       "name": "@Hakerrr_228",
       "added_at": 1796995114.0622625,
+      "added_by": "@GermanUstinf",
+      "role": "user"
+    },
+    "5935719886": {
+      "user_id": 5935719886,
+      "username": "",
+      "name": "User 5935719886",
+      "added_at": 1797003935.5351777,
       "added_by": "@GermanUstinf",
       "role": "user"
     }
