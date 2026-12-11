@@ -85,20 +85,77 @@ def _parse_supabase_cookie(cookie_str: str) -> Tuple[str, str, str]:
         return "", "", ""
 
 
-def _normalize_video_sync(video_bytes: bytes, max_sec: float = 29.5) -> bytes:
-    """Normalize arbitrary Telegram video bytes to clean H.264/AAC MP4 within [2.0s, max_sec]."""
+def _normalize_video_sync(video_bytes: bytes, max_sec: float = 29.5, min_pixels: int = 480000) -> bytes:
+    """Normalize arbitrary Telegram video bytes to clean H.264/AAC MP4:
+    - Guarantees pixel count >= min_pixels (Seedance r2v requires >= 407,696 px)
+    - Caps longest side to 1280px with even dimensions
+    - Guarantees duration within [2.2s, max_sec]
+    """
     if not video_bytes:
         return video_bytes
+    import math
     with tempfile.TemporaryDirectory() as td:
         in_p = Path(td) / "in.mp4"
         out_p = Path(td) / "out.mp4"
         in_p.write_bytes(video_bytes)
+
+        # Probe source dimensions & duration
+        w, h, dur = 0, 0, 0.0
+        try:
+            pr = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height:stream_tags=rotate:format=duration",
+                    "-of", "json", str(in_p),
+                ],
+                capture_output=True,
+                timeout=15,
+            )
+            if pr.returncode == 0:
+                info = json.loads(pr.stdout.decode("utf-8", "ignore") or "{}")
+                st = (info.get("streams") or [{}])[0]
+                w = int(st.get("width") or 0)
+                h = int(st.get("height") or 0)
+                rot = (st.get("tags") or {}).get("rotate")
+                if rot is not None and abs(int(round(float(rot)))) % 180 == 90:
+                    w, h = h, w
+                dur = float((info.get("format") or {}).get("duration") or 0.0)
+        except Exception:
+            pass
+
+        vf_parts: List[str] = []
+        if w > 0 and h > 0:
+            tw, th = w, h
+            if tw * th < min_pixels:
+                factor = math.sqrt(min_pixels / float(tw * th))
+                tw = int(math.ceil(tw * factor))
+                th = int(math.ceil(th * factor))
+            if max(tw, th) > 1280:
+                factor = 1280.0 / float(max(tw, th))
+                tw = max(2, int(round(tw * factor)))
+                th = max(2, int(round(th * factor)))
+            # Round UP to even numbers so tw*th stays >= min_pixels
+            tw = tw + (tw % 2)
+            th = th + (th % 2)
+            vf_parts.append(f"scale={tw}:{th}:flags=lanczos")
+        else:
+            vf_parts.append(
+                "scale='if(lt(iw*ih,480000),ceil(iw*sqrt(480000/(iw*ih))/2)*2,min(1280,trunc(iw/2)*2))':"
+                "'if(lt(iw*ih,480000),ceil(ih*sqrt(480000/(iw*ih))/2)*2,min(1280,trunc(ih/2)*2))':flags=lanczos"
+            )
+
+        if 0.0 < dur < 2.2:
+            pad_sec = round(2.3 - dur, 2)
+            vf_parts.append(f"tpad=stop_mode=clone:stop_duration={pad_sec}")
+
         cmd = [
             "ffmpeg", "-y", "-v", "error",
             "-i", str(in_p),
             "-t", str(max_sec),
-            "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+            "-vf", ",".join(vf_parts),
+            "-map", "0:v:0",
+            "-map", "0:a?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart",
             str(out_p),
