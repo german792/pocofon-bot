@@ -116,7 +116,8 @@
     "numbixlw",
     "tsumak",
     "iiiiiiiiiipl",
-    "mioaip"
+    "mioaip",
+    "gtacreatormods"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1034,6 +1035,14 @@
       "name": "МЯВЛ ИИ",
       "added_at": 1796845050.691842,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "gtacreatormods": {
+      "user_id": null,
+      "username": "gtacreatormods",
+      "name": "@gtacreatormods",
+      "added_at": 1796979590.4157007,
+      "added_by": "@GermanUstinf",
       "role": "user"
     }
   }
