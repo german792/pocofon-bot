@@ -18,7 +18,7 @@ import config
 
 logger = logging.getLogger(__name__)
 
-DAILY_VIDEO_LIMIT = int(os.getenv("DAILY_VIDEO_LIMIT", "30") or "30")
+DAILY_VIDEO_LIMIT = int(os.getenv("DAILY_VIDEO_LIMIT", "0") or "0")
 MSK_TZ = timezone(timedelta(hours=3))
 
 DATA_DIR = config.BASE_DIR / "data"
@@ -163,11 +163,13 @@ def get_video_quota(user_id: int) -> Dict[str, Any]:
     with _lock:
         data = _load_data_unlocked()
         used = int(data["videos"].get(str(user_id), 0) or 0)
-        remaining = max(0, DAILY_VIDEO_LIMIT - used)
+        unlimited = DAILY_VIDEO_LIMIT <= 0
+        remaining = 999999 if unlimited else max(0, DAILY_VIDEO_LIMIT - used)
         return {
             "used": used,
             "limit": DAILY_VIDEO_LIMIT,
             "remaining": remaining,
+            "unlimited": unlimited,
             "date": data["date"],
             "reset_in_text": time_until_reset_text(),
         }
@@ -175,17 +177,19 @@ def get_video_quota(user_id: int) -> Dict[str, Any]:
 
 def try_consume_video(user_id: int, is_admin: bool = False) -> Tuple[bool, Dict[str, Any]]:
     """Atomically check and consume 1 video from the user's daily quota.
-    Admins are tracked for stats but never blocked.
+    When DAILY_VIDEO_LIMIT <= 0 (default), generation is unlimited for everyone.
     """
     with _lock:
         data = _load_data_unlocked()
         uid = str(user_id)
         used = int(data["videos"].get(uid, 0) or 0)
-        if not is_admin and used >= DAILY_VIDEO_LIMIT:
+        unlimited = DAILY_VIDEO_LIMIT <= 0
+        if not unlimited and not is_admin and used >= DAILY_VIDEO_LIMIT:
             return False, {
                 "used": used,
                 "limit": DAILY_VIDEO_LIMIT,
                 "remaining": 0,
+                "unlimited": False,
                 "date": data["date"],
                 "reset_in_text": time_until_reset_text(),
             }
@@ -195,7 +199,8 @@ def try_consume_video(user_id: int, is_admin: bool = False) -> Tuple[bool, Dict[
         return True, {
             "used": used,
             "limit": DAILY_VIDEO_LIMIT,
-            "remaining": max(0, DAILY_VIDEO_LIMIT - used),
+            "remaining": 999999 if unlimited else max(0, DAILY_VIDEO_LIMIT - used),
+            "unlimited": unlimited,
             "date": data["date"],
             "reset_in_text": time_until_reset_text(),
         }

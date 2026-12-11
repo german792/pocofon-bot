@@ -1332,7 +1332,8 @@ def format_motion_draft_text(draft: Dict[str, Any]) -> str:
     limit_line = ""
     if owner_uid:
         vq = daily_limits.get_video_quota(owner_uid)
-        limit_line = f"\n{ce('console', '📊')} Лимит сегодня: <b>осталось {vq['remaining']}/{vq['limit']}</b> (<code>/limit</code>)"
+        if not vq.get("unlimited"):
+            limit_line = f"\n{ce('console', '📊')} Лимит сегодня: <b>осталось {vq['remaining']}/{vq['limit']}</b> (<code>/limit</code>)"
     return (
         f"{ce('dance', '🕺')} <b>{html.escape(model_name)}</b> · {res}\n\n"
         f"{step1}\n{step2}\n{dur}{orient_line}"
@@ -1429,7 +1430,8 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
     limit_line = ""
     if owner_uid:
         vq = daily_limits.get_video_quota(owner_uid)
-        limit_line = f"{ce('console', '📊')} <b>Лимит видео сегодня:</b> осталось <b>{vq['remaining']}/{vq['limit']}</b> (<code>/limit</code>)\n"
+        if not vq.get("unlimited"):
+            limit_line = f"{ce('console', '📊')} <b>Лимит видео сегодня:</b> осталось <b>{vq['remaining']}/{vq['limit']}</b> (<code>/limit</code>)\n"
 
     if step == "model":
         step1_title = (
@@ -2809,9 +2811,17 @@ async def handle_last_command(message: Message, command: CommandObject, queue: G
 
 @router.message(Command("limit", "limits", "quota", "лимит", "лимиты", "квота", "остаток", ignore_case=True, ignore_mention=True))
 async def handle_limit_command(message: Message):
-    """Show participant's remaining daily video generation limit (30 videos/day)."""
+    """Show participant's daily video generation limit status."""
     uid = message.from_user.id
     q = daily_limits.get_video_quota(uid)
+    if q.get("unlimited"):
+        await message.reply(
+            f"{ce('spark', '♾️')} <b>Безлимитный режим</b>\n\n"
+            f"{ce('check', '✅')} <b>Ограничений нет</b> — можно генерировать видео и фото без лимита!\n"
+            f"{ce('rocket', '🎬')} <b>Создано видео сегодня:</b> <code>{q['used']}</code>",
+            parse_mode="HTML",
+        )
+        return
     is_adm = user_access.is_admin(message.from_user)
     bar_filled = min(10, int(round(10 * q["used"] / max(1, q["limit"]))))
     bar = "▰" * bar_filled + "▱" * (10 - bar_filled)
@@ -2966,7 +2976,7 @@ async def launch_draft_generation_now(
         else (f"{wm_info['short']} + @username" if show_wm_user else wm_info["short"])
     )
     chips.append(f"{ce('gem', '💧')} {wm_chip}")
-    if quota_info and not user_access.is_admin(user_obj):
+    if quota_info and not quota_info.get("unlimited") and not user_access.is_admin(user_obj):
         chips.append(f"{ce('console', '📊')} осталось {quota_info['remaining']}/{quota_info['limit']}")
 
     p_clean = prompt[:500].rstrip() + ("…" if len(prompt) > 500 else "")
@@ -6747,7 +6757,7 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
         chips.append(f"{ce('gem', '💧')} {wm_chip}")
     if cost > 0:
         chips.append(f"{ce('card', '💳')} ~{cost} кр.")
-    if quota_info and not user_access.is_admin(call.from_user):
+    if quota_info and not quota_info.get("unlimited") and not user_access.is_admin(call.from_user):
         chips.append(f"{ce('console', '📊')} осталось {quota_info['remaining']}/{quota_info['limit']}")
     quote = f"\n<blockquote expandable>{html.escape(prompt[:500])}</blockquote>" if prompt else ""
 
