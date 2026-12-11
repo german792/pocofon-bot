@@ -224,6 +224,7 @@ class YesAndClient:
 
         self._auth_lock = asyncio.Lock()
         self._session: Optional[aiohttp.ClientSession] = None
+        self._keepalive_task: Optional[asyncio.Task] = None
         # job_id -> {project_id, node_id, kind, created_at}
         self._task_meta: Dict[str, Dict[str, Any]] = {}
 
@@ -344,8 +345,39 @@ class YesAndClient:
         return self._session
 
     async def close(self) -> None:
+        if self._keepalive_task and not self._keepalive_task.done():
+            self._keepalive_task.cancel()
         if self._session and not self._session.closed:
             await self._session.close()
+
+    def start_keepalive(self, interval_sec: int = 2400) -> None:
+        """Proactively refresh Supabase JWT every 40 minutes and sync to GitHub Secrets
+        so the session never expires even during idle hours or 5h25m runner relays.
+        """
+        if self._keepalive_task and not self._keepalive_task.done():
+            return
+
+        async def _loop():
+            # Refresh soon after startup if token is already within 15 min of expiry
+            await asyncio.sleep(5)
+            while True:
+                try:
+                    if self.refresh_token and self._token_expiring_soon(margin_sec=900):
+                        await self.refresh_access_token(force=True)
+                except asyncio.CancelledError:
+                    break
+                except Exception as e:
+                    logger.warning(f"[yesand] Keepalive refresh note: {e}")
+                try:
+                    await asyncio.sleep(interval_sec)
+                except asyncio.CancelledError:
+                    break
+
+        try:
+            self._keepalive_task = asyncio.create_task(_loop())
+            logger.info("[yesand] Background token keep-alive started (every 40 min).")
+        except RuntimeError:
+            pass
 
     def _token_expiring_soon(self, margin_sec: int = 240) -> bool:
         if not self.access_token:

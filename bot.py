@@ -6758,6 +6758,7 @@ async def main():
     trycena_client = TrycenaClient()
     uvera_client = UveraClient()
     yesand_client = YesAndClient()
+    yesand_client.start_keepalive()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
