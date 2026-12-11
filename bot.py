@@ -695,7 +695,7 @@ def build_model_grid_rows(
     cur_model: str,
     callback_prefix: str,
     owner_id: int,
-    columns: int = 3,
+    columns: int = 1,
 ) -> List[List[InlineKeyboardButton]]:
     """Build a dense multi-column grid of model selection buttons."""
     grid_rows: List[List[InlineKeyboardButton]] = []
@@ -837,10 +837,9 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
 
     # STEP 1: Model Selection
     if step == "model":
-        grid_cols = 2 if (has_ref_video and len(active_video_pool) <= 6) else 3
         rows = [
             *tabs_rows("video", owner_id),
-            *build_model_grid_rows(active_video_pool, cur_model, "sm", owner_id, columns=grid_cols),
+            *build_model_grid_rows(active_video_pool, cur_model, "sm", owner_id, columns=1),
         ]
 
         # Photo Reference Row
@@ -1050,7 +1049,7 @@ def build_image_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
     ref_images: List[bytes] = draft.get("ref_images", [])
 
     # Top Switcher Rows
-    rows = [*tabs_rows("image", owner_id), *build_model_grid_rows(IMAGE_MODEL_KEYS, cur_model, "sm", owner_id, columns=3)]
+    rows = [*tabs_rows("image", owner_id), *build_model_grid_rows(IMAGE_MODEL_KEYS, cur_model, "sm", owner_id, columns=1)]
 
     # Reference Row (Available for ALL Image models)
     ref_count = len(ref_images)
@@ -4060,8 +4059,8 @@ async def handle_motion_command(message: Message, bot: Bot, state: FSMContext):
 def build_pref_models_markup(active_key: str, owner_id: int) -> InlineKeyboardMarkup:
     """Build dense 3-column /model preference keyboard grouped by video then image models."""
     rows = [
-        *build_model_grid_rows(VIDEO_MODEL_KEYS, active_key, "pref_mod", owner_id, columns=3),
-        *build_model_grid_rows(IMAGE_MODEL_KEYS, active_key, "pref_mod", owner_id, columns=3),
+        *build_model_grid_rows(VIDEO_MODEL_KEYS, active_key, "pref_mod", owner_id, columns=1),
+        *build_model_grid_rows(IMAGE_MODEL_KEYS, active_key, "pref_mod", owner_id, columns=1),
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

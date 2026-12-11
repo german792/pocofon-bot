@@ -79,7 +79,7 @@ MODELS = {
     },
     "seedance_2_5_flash": {
         "name": "Seedance 2.5 Flash",
-        "short": "⚡ Seed 2.5 Flash",
+        "short": "⚡ Seedance 2.5 Flash",
         "category": "video",
         "backend": "yesand_video",
         "api_id": "seedance-2-5-flash",
@@ -128,7 +128,7 @@ MODELS = {
     },
     "seedance_2_0_fast": {
         "name": "Seedance 2.0 Fast",
-        "short": "⚡ Seed 2.0 Fast",
+        "short": "⚡ Seedance 2.0 Fast",
         "category": "video",
         "backend": "yesand_video",
         "api_id": "seedance-2-0-fast",
@@ -152,7 +152,7 @@ MODELS = {
     },
     "minimax_h3_max": {
         "name": "MiniMax H3 Max",
-        "short": "🎞 MiniMax H3",
+        "short": "🎞 MiniMax H3 Max",
         "category": "video",
         "backend": "yesand_video",
         "api_id": "minimax-h3-max",
@@ -176,7 +176,7 @@ MODELS = {
     },
     "wan_3_0_prime": {
         "name": "Wan 3.0 Prime",
-        "short": "🌊 Wan 3 Prime",
+        "short": "🌊 Wan 3.0 Prime",
         "category": "video",
         "backend": "yesand_video",
         "api_id": "wan-3-0-prime",
@@ -246,7 +246,7 @@ MODELS = {
     },
     "gemini_omni_1_2_flash": {
         "name": "Gemini Omni Flash 1.2",
-        "short": "✨ Gemini 1.2F",
+        "short": "✨ Gemini Omni Flash 1.2",
         "category": "video",
         "backend": "yesand_video",
         "api_id": "gemini-omni-1-2-flash",
@@ -269,7 +269,7 @@ MODELS = {
     },
     "gemini_omni_flash": {
         "name": "Gemini Omni Flash",
-        "short": "✨ Gemini Omni",
+        "short": "✨ Gemini Omni Flash",
         "category": "video",
         "backend": "yesand_video",
         "api_id": "gemini-omni-flash",
@@ -294,7 +294,7 @@ MODELS = {
     # --- IMAGE MODELS (8 active models from studio-staging.yesand.ai) ---
     "nano_banana_pro": {
         "name": "Nano Banana Pro",
-        "short": "🍌 Nano Pro",
+        "short": "🍌 Nano Banana Pro",
         "category": "image",
         "backend": "yesand_image",
         "api_id": "nano-banana-pro",
@@ -308,7 +308,7 @@ MODELS = {
     },
     "nano_banana_2": {
         "name": "Nano Banana 2",
-        "short": "🍌 Nano 2",
+        "short": "🍌 Nano Banana 2",
         "category": "image",
         "backend": "yesand_image",
         "api_id": "nano-banana-2",
@@ -322,7 +322,7 @@ MODELS = {
     },
     "seedream_5_0_pro": {
         "name": "Seedream 5.0 Pro",
-        "short": "💎 Seedream 5",
+        "short": "💎 Seedream 5.0 Pro",
         "category": "image",
         "backend": "yesand_image",
         "api_id": "seedream-5-0-pro",
@@ -336,7 +336,7 @@ MODELS = {
     },
     "gpt_image_2_6": {
         "name": "GPT Image 2.6",
-        "short": "🧠 GPT Img 2.6",
+        "short": "🧠 GPT Image 2.6",
         "category": "image",
         "backend": "yesand_image",
         "api_id": "gpt-image-2-6",
@@ -350,7 +350,7 @@ MODELS = {
     },
     "gpt_image_2_5": {
         "name": "GPT Image 2.5",
-        "short": "🎨 GPT Img 2.5",
+        "short": "🎨 GPT Image 2.5",
         "category": "image",
         "backend": "yesand_image",
         "api_id": "gpt-image-2-5",
@@ -364,7 +364,7 @@ MODELS = {
     },
     "grok_imagine_2": {
         "name": "Grok Imagine 2",
-        "short": "🤖 Grok Img 2",
+        "short": "🤖 Grok Imagine 2",
         "category": "image",
         "backend": "yesand_image",
         "api_id": "grok-imagine-2",
