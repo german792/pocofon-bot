@@ -21,6 +21,7 @@ from gencpu_client import GenCPUClient
 from ark_client import ArkClient
 from trycena_client import TrycenaClient
 from uvera_client import UveraClient
+from yesand_client import YesAndClient
 from config import (
     MODELS,
     BASE_DIR,
@@ -209,6 +210,7 @@ class GenerationQueue:
         ark_client: Optional[ArkClient] = None,
         trycena_client: Optional[TrycenaClient] = None,
         uvera_client: Optional[UveraClient] = None,
+        yesand_client: Optional[YesAndClient] = None,
     ):
         self.bot = bot
         self.loremotion_client = loremotion_client or LoreMotionClient()
@@ -216,6 +218,7 @@ class GenerationQueue:
         self.ark_client = ark_client or ArkClient()
         self.trycena_client = trycena_client or TrycenaClient()
         self.uvera_client = uvera_client or UveraClient()
+        self.yesand_client = yesand_client or YesAndClient()
         self.api_client = api_client
         self.v2_client = v2_client
         self.grok_client = grok_client
@@ -374,6 +377,8 @@ class GenerationQueue:
                 self.queue.task_done()
 
     def _get_client_for_backend(self, backend: str):
+        if backend in ("yesand_video", "yesand_image"):
+            return self.yesand_client
         if backend == "uvera":
             return self.uvera_client
         if backend == "trycena":
@@ -459,7 +464,7 @@ class GenerationQueue:
             return
 
         # --- BRANCH 1: IMAGE GENERATION ---
-        if backend in ("promptwise_image", "davinci_image", "qwen_image", "loremotion_image", "gencpu_image", "ark_image"):
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image"):
             ts = int(asyncio.get_event_loop().time())
             temp_file = VIDEOS_DIR / f"{job.model_key}_{job.user_id}_{ts}.png"
             raw_file = VIDEOS_DIR / f"raw_{job.model_key}_{job.user_id}_{ts}.png"
@@ -849,7 +854,61 @@ class GenerationQueue:
         all_refs = job.get_all_ref_images()
 
         try:
-            if backend == "uvera":
+            if backend == "yesand_video":
+                ya_refs = list(all_refs)
+                if not ya_refs and job.ref_video and not model_info.get("video_ref") and int(model_info.get("ref_limit") or 0) > 0:
+                    v_frame = await extract_frame_from_video(job.ref_video)
+                    if v_frame:
+                        ya_refs = [v_frame]
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, job.ratio or "9:16") for b in ya_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _yesand_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                task_id = await self.yesand_client.create_video_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration > 0 else 5,
+                    resolution=job.resolution,
+                    ratio=job.ratio,
+                    generate_audio=job.generate_audio,
+                    ref_images=prepared_refs,
+                    ref_video=job.ref_video if model_info.get("video_ref") else None,
+                    ref_audio=job.audio_bytes if model_info.get("audio_ref") else None,
+                    ref_mode=job.ref_mode,
+                    status_cb=_yesand_status,
+                )
+
+            elif backend == "yesand_image":
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, job.ratio or "1:1") for b in all_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _yesand_img_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                task_id = await self.yesand_client.create_image_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    ratio=job.ratio or "1:1",
+                    resolution=job.resolution or "1K",
+                    ref_images=prepared_refs,
+                    status_cb=_yesand_img_status,
+                )
+
+            elif backend == "uvera":
                 uvera_refs = list(all_refs)
                 if not uvera_refs and job.ref_video and not model_info.get("video_ref") and int(model_info.get("ref_limit") or 0) > 0:
                     v_frame = await extract_frame_from_video(job.ref_video)
@@ -1224,6 +1283,7 @@ class GenerationQueue:
             if backend in (
                 "promptwise_image", "promptwise_voice", "promptwise_audio",
                 "grok", "minimax", "qwen_image", "davinci_image", "davinci_voice", "davinci_music",
+                "yesand_image",
             )
             else 5
         )
@@ -1249,7 +1309,7 @@ class GenerationQueue:
             logger.info(f"Task {task_id} status: {status} ({elapsed}s)")
 
             if status in ("succeeded", "completed", "done"):
-                if backend in ("promptwise_image", "qwen_image", "davinci_image", "loremotion_image", "gencpu_image", "ark_image"):
+                if backend in ("promptwise_image", "qwen_image", "davinci_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image"):
                     media_url = (
                         task_info.get("imageUrl")
                         or task_info.get("image_url")

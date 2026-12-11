@@ -55,6 +55,9 @@ jobs:
       - name: Run POCO AI Bot (5h 25m relay cycle)
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN || secrets.TOKEN }}
+          YESAND_ACCESS_TOKEN: ${{ secrets.YESAND_ACCESS_TOKEN }}
+          YESAND_REFRESH_TOKEN: ${{ secrets.YESAND_REFRESH_TOKEN }}
+          YESAND_PROJECT_ID: ${{ secrets.YESAND_PROJECT_ID }}
           UVERA_ACCESS_TOKEN: ${{ secrets.UVERA_ACCESS_TOKEN }}
           UVERA_REFRESH_TOKEN: ${{ secrets.UVERA_REFRESH_TOKEN }}
           UVERA_EMAIL: ${{ secrets.UVERA_EMAIL }}

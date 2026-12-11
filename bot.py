@@ -76,6 +76,7 @@ from gencpu_client import GenCPUClient
 from ark_client import ArkClient
 from trycena_client import TrycenaClient
 from uvera_client import UveraClient
+from yesand_client import YesAndClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -2101,7 +2102,10 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
         return
     tokens = raw.split()
     first_tok = tokens[0].strip()
-    if first_tok.startswith("wtok_"):
+    if "auth-token" in raw or first_tok.startswith("base64-"):
+        queue.yesand_client.update_tokens(cookie=raw)
+        label = "YesAnd Studio (cookie)"
+    elif first_tok.startswith("wtok_"):
         queue.gencpu_client.token = first_tok
         label = "GenCPU"
     elif len(tokens) >= 2 and first_tok.startswith("eyJ"):
@@ -6773,6 +6777,7 @@ async def main():
     ark_client = ArkClient()
     trycena_client = TrycenaClient()
     uvera_client = UveraClient()
+    yesand_client = YesAndClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -6780,6 +6785,7 @@ async def main():
         ark_client=ark_client,
         trycena_client=trycena_client,
         uvera_client=uvera_client,
+        yesand_client=yesand_client,
     )
 
     dp["queue"] = queue
