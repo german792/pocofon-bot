@@ -125,7 +125,8 @@
     "qwer_moggnet",
     "gptimg2",
     "hakerrr67",
-    "yuri14886769"
+    "yuri14886769",
+    "prosto0quzer"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -211,7 +212,8 @@
     6275553263,
     8230478035,
     8815913993,
-    8610821500
+    8610821500,
+    7758595064
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1129,6 +1131,14 @@
       "username": "Yuri14886769",
       "name": "Yurus",
       "added_at": 1797074023.3836308,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "prosto0quzer": {
+      "user_id": 7758595064,
+      "username": "prosto0Quzer",
+      "name": "lokoi",
+      "added_at": 1797085411.758094,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
