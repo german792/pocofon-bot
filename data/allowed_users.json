@@ -123,7 +123,8 @@
     "gptimg2",
     "hakerrr67",
     "yuri14886769",
-    "prosto0quzer"
+    "prosto0quzer",
+    "elpatrongoldaaa"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -207,7 +208,8 @@
     8230478035,
     8815913993,
     8610821500,
-    7758595064
+    7758595064,
+    8961334800
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1124,6 +1126,14 @@
       "name": "User 8056255352",
       "added_at": 1797097233.2934084,
       "added_by": "group_admin_-1003964049478",
+      "role": "user"
+    },
+    "elpatrongoldaaa": {
+      "user_id": 8961334800,
+      "username": "elpatrongoldaaa",
+      "name": "zentryx",
+      "added_at": 1797116299.670588,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   }
