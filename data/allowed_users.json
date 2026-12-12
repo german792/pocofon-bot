@@ -223,12 +223,6 @@
       "title": "POCO AI PRIVATE 2",
       "added_at": 1794669563.0376117,
       "added_by": "@GermanUstinf"
-    },
-    "-1003964049478": {
-      "chat_id": -1003964049478,
-      "title": "POCO AI PRIVATE 2",
-      "added_at": 1797097233.176535,
-      "added_by": "@GermanUstinf"
     }
   },
   "details": {
@@ -236,8 +230,8 @@
       "user_id": 7148172629,
       "username": "",
       "name": "User 7148172629",
-      "added_at": 1794669563.1502516,
-      "added_by": "group_admin_-5444101670",
+      "added_at": 1797097233.2911735,
+      "added_by": "group_admin_-1003964049478",
       "role": "user"
     },
     "germanustinf": {
@@ -1126,6 +1120,14 @@
       "name": "lokoi",
       "added_at": 1797085411.758094,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "8056255352": {
+      "user_id": 8056255352,
+      "username": "",
+      "name": "User 8056255352",
+      "added_at": 1797097233.2934084,
+      "added_by": "group_admin_-1003964049478",
       "role": "user"
     }
   }
