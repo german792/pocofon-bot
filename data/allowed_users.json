@@ -124,7 +124,8 @@
     "hakerrr67",
     "yuri14886769",
     "prosto0quzer",
-    "elpatrongoldaaa"
+    "elpatrongoldaaa",
+    "urawim"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1134,6 +1135,14 @@
       "name": "zentryx",
       "added_at": 1797116299.670588,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "urawim": {
+      "user_id": 9226636726,
+      "username": "urawim",
+      "name": "МЯВЛ ИИ",
+      "added_at": 1797172296.6821148,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   }
