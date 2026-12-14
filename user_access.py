@@ -283,6 +283,130 @@ def get_admin_user_ids() -> List[int]:
     return ids
 
 
+def _clean_identifier(identifier: str) -> str:
+    return (
+        (identifier or "")
+        .replace("https://t.me/", "")
+        .replace("http://t.me/", "")
+        .replace("t.me/", "")
+        .lstrip("@")
+        .strip()
+    )
+
+
+def grant_admin(
+    identifier: str = "",
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    added_by: str = "admin",
+) -> Tuple[bool, str]:
+    """Grant admin privileges to a user by @username, numeric Telegram ID, or User fields."""
+    data = _load_access_data()
+    admins = data.setdefault("admins", {"usernames": list(DEFAULT_ADMIN_USERNAMES), "user_ids": []})
+    adm_unames: List[str] = admins.setdefault("usernames", [])
+    adm_ids: List[int] = admins.setdefault("user_ids", [])
+
+    clean = _clean_identifier(identifier)
+    uid = user_id
+    uname = (username or "").lstrip("@").strip().lower()
+
+    if clean:
+        if clean.isdigit():
+            uid = uid or int(clean)
+        else:
+            uname = uname or clean.lower()
+
+    if not uid and not uname:
+        return False, "❌ Укажите @username, Telegram ID или ответьте на сообщение пользователя."
+
+    added_any = False
+    if uname:
+        if uname not in [u.lower() for u in adm_unames]:
+            adm_unames.append(uname)
+            added_any = True
+        if uname not in [u.lower() for u in data.get("allowed_usernames", [])]:
+            data["allowed_usernames"].append(uname)
+    if uid:
+        if uid not in adm_ids:
+            adm_ids.append(int(uid))
+            added_any = True
+        if uid not in data.get("allowed_user_ids", []):
+            data["allowed_user_ids"].append(int(uid))
+        if int(uid) not in config.ADMIN_TELEGRAM_IDS:
+            config.ADMIN_TELEGRAM_IDS.append(int(uid))
+
+    _save_access_data()
+    label = f"@{uname}" if uname else f"ID <code>{uid}</code>"
+    if uname and uid:
+        label = f"@{uname} (ID <code>{uid}</code>)"
+    if added_any:
+        return True, f"👑 Пользователю {label} <b>выданы права администратора</b>."
+    return True, f"👑 Пользователь {label} уже является администратором."
+
+
+def revoke_admin(
+    identifier: str = "",
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Revoke admin privileges from a user (permanent super-admins are protected)."""
+    data = _load_access_data()
+    admins = data.setdefault("admins", {"usernames": list(DEFAULT_ADMIN_USERNAMES), "user_ids": []})
+    adm_unames: List[str] = admins.setdefault("usernames", [])
+    adm_ids: List[int] = admins.setdefault("user_ids", [])
+
+    clean = _clean_identifier(identifier)
+    uid = user_id
+    uname = (username or "").lstrip("@").strip().lower()
+
+    if clean:
+        if clean.isdigit():
+            uid = uid or int(clean)
+        else:
+            uname = uname or clean.lower()
+
+    if not uid and not uname:
+        return False, "❌ Укажите @username, Telegram ID или ответьте на сообщение пользователя."
+
+    if uname and uname in [u.lower() for u in DEFAULT_ADMIN_USERNAMES]:
+        return False, f"🔒 Нельзя забрать права у главного создателя (@{uname})."
+
+    removed = False
+    if uname:
+        new_unames = [u for u in adm_unames if u.lower() != uname]
+        if len(new_unames) != len(adm_unames):
+            admins["usernames"] = new_unames
+            removed = True
+        known_uid = lookup_user_id(uname)
+        if known_uid and known_uid in adm_ids:
+            admins["user_ids"] = [x for x in adm_ids if x != known_uid]
+            removed = True
+            if known_uid in config.ADMIN_TELEGRAM_IDS:
+                config.ADMIN_TELEGRAM_IDS.remove(known_uid)
+    if uid:
+        if int(uid) in adm_ids:
+            admins["user_ids"] = [x for x in admins.get("user_ids", []) if x != int(uid)]
+            removed = True
+        if int(uid) in config.ADMIN_TELEGRAM_IDS:
+            config.ADMIN_TELEGRAM_IDS.remove(int(uid))
+
+    if removed:
+        _save_access_data()
+        label = f"@{uname}" if uname else f"ID <code>{uid}</code>"
+        return True, f"✅ У пользователя {label} <b>забраны права администратора</b>."
+    label = f"@{uname}" if uname else f"ID <code>{uid}</code>"
+    return False, f"ℹ️ Пользователь {label} не найден в списке администраторов."
+
+
+def list_admins() -> Dict[str, List[Any]]:
+    """Return current list of admin usernames and numeric IDs."""
+    data = _load_access_data()
+    admins = data.get("admins", {})
+    unames = list(dict.fromkeys([u.lower() for u in admins.get("usernames", [])] + list(DEFAULT_ADMIN_USERNAMES)))
+    uids = list(dict.fromkeys([int(x) for x in admins.get("user_ids", [])] + [int(x) for x in getattr(config, "ADMIN_TELEGRAM_IDS", [])]))
+    return {"usernames": unames, "user_ids": uids}
+
+
 def lookup_user_id(identifier: str) -> Optional[int]:
     """Look up numeric user ID by username or ID string if known."""
     data = _load_access_data()

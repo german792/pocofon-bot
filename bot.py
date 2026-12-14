@@ -2162,6 +2162,8 @@ async def get_all_photos_for_message_or_reply(message: Message, bot: Bot) -> Lis
 
 
 def _is_admin_user(message: Message) -> bool:
+    if user_access.is_admin(message.from_user):
+        return True
     user_un = (message.from_user.username or "").lower().strip()
     return (
         (bool(user_un) and user_un in [u.lower() for u in getattr(config, "ADMIN_TELEGRAM_USERNAMES", [])])
@@ -2253,6 +2255,9 @@ async def handle_admin_auth_command(message: Message, command: CommandObject):
             f"• <code>/nowm @user</code> — разрешить видео без ватермарки\n"
             f"• <code>/unnowm @user</code> — забрать право без ватермарки\n"
             f"• <code>/nowmlist</code> — список пользователей без ватермарки\n"
+            f"• <code>/addadmin @user</code> — выдать админку\n"
+            f"• <code>/deladmin @user</code> — забрать админку\n"
+            f"• <code>/admins</code> — список админов\n"
             f"• <code>/token [токен]</code> — обновление токена сессии",
             parse_mode="HTML",
         )
@@ -2264,6 +2269,123 @@ async def handle_admin_auth_command(message: Message, command: CommandObject):
             f"<i>Ваш ID: <code>{user_id}</code>, Username: @{user_un or 'не задан'}</i>",
             parse_mode="HTML",
         )
+
+
+@router.message(Command("addadmin", "giveadmin", "выдатьадмина", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_add_admin_command(message: Message, command: CommandObject):
+    """Admin command: grant admin rights to another user by @username, ID, or reply."""
+    user = message.from_user
+    if not user_access.is_admin(user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    arg = (command.args or "").strip()
+    target_user: Optional[User] = None
+    if not arg and message.reply_to_message:
+        if getattr(message.reply_to_message, "forward_from", None):
+            target_user = message.reply_to_message.forward_from
+        elif getattr(message.reply_to_message, "from_user", None):
+            target_user = message.reply_to_message.from_user
+        if target_user and target_user.is_bot:
+            await message.reply("⚠️ Нельзя выдать админку боту. Ответьте на сообщение реального пользователя.")
+            return
+
+    if not arg and not target_user:
+        await message.reply(
+            "👑 <b>Как выдать админку пользователю:</b>\n"
+            "• <code>/addadmin @username</code> — по юзернейму\n"
+            "• <code>/addadmin 123456789</code> — по Telegram ID\n"
+            "• Ответьте <code>/addadmin</code> на сообщение пользователя\n\n"
+            "• <code>/deladmin @username</code> — забрать админку\n"
+            "• <code>/admins</code> — список всех администраторов",
+            parse_mode="HTML",
+        )
+        return
+
+    added_by = f"@{user.username}" if (user and user.username) else (user.full_name if user else "admin")
+    target_uid = target_user.id if target_user else user_access.lookup_user_id(arg)
+    target_uname = target_user.username if target_user else None
+
+    ok, reply_msg = user_access.grant_admin(
+        identifier=arg,
+        user_id=target_uid,
+        username=target_uname,
+        added_by=added_by,
+    )
+    await message.reply(reply_msg, parse_mode="HTML")
+
+    if ok and target_uid and target_uid != user.id:
+        try:
+            await message.bot.send_message(
+                chat_id=target_uid,
+                text=(
+                    f"👑 <b>Администратор {added_by} выдал вам права администратора бота!</b>\n\n"
+                    f"Теперь вам доступны команды:\n"
+                    f"• <code>/nowm @user</code> / <code>/unnowm @user</code> — доступ без ватермарки\n"
+                    f"• <code>/genkey</code> / <code>/keys</code> — ключи доступа\n"
+                    f"• <code>/admins</code> — список администраторов"
+                ),
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+
+@router.message(Command("deladmin", "unadmin", "removeadmin", "снятьадмина", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_del_admin_command(message: Message, command: CommandObject):
+    """Admin command: revoke admin rights from a user by @username, ID, or reply."""
+    user = message.from_user
+    if not user_access.is_admin(user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    arg = (command.args or "").strip()
+    target_user: Optional[User] = None
+    if not arg and message.reply_to_message:
+        if getattr(message.reply_to_message, "forward_from", None):
+            target_user = message.reply_to_message.forward_from
+        elif getattr(message.reply_to_message, "from_user", None):
+            target_user = message.reply_to_message.from_user
+
+    if not arg and not target_user:
+        await message.reply(
+            "ℹ️ Укажите пользователя:\n"
+            "• <code>/deladmin @username</code>\n"
+            "• <code>/deladmin 123456789</code>\n"
+            "• Или ответьте <code>/deladmin</code> на сообщение пользователя",
+            parse_mode="HTML",
+        )
+        return
+
+    target_uid = target_user.id if target_user else user_access.lookup_user_id(arg)
+    target_uname = target_user.username if target_user else None
+    _, reply_msg = user_access.revoke_admin(
+        identifier=arg,
+        user_id=target_uid,
+        username=target_uname,
+    )
+    await message.reply(reply_msg, parse_mode="HTML")
+
+
+@router.message(Command("admins", "adminlist", "админы", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_list_admins_command(message: Message):
+    """Admin command: list all bot administrators."""
+    if not user_access.is_admin(message.from_user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    info = user_access.list_admins()
+    lines = ["👑 <b>Администраторы бота:</b>\n"]
+    if info["usernames"]:
+        lines.append("<b>По username:</b>")
+        for u in info["usernames"]:
+            lines.append(f"• @{html.escape(str(u))}")
+    if info["user_ids"]:
+        lines.append("\n<b>По ID:</b>")
+        for uid in info["user_ids"]:
+            lines.append(f"• <code>{uid}</code>")
+    lines.append("\n<i>Выдать: <code>/addadmin @user</code> · Забрать: <code>/deladmin @user</code></i>")
+    await message.reply("\n".join(lines), parse_mode="HTML")
 
 
 @router.message(Command("genkey", "key", "createkey", "создатьключ", ignore_case=True, ignore_mention=True))
