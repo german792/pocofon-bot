@@ -128,7 +128,8 @@
     "prosto0quzer",
     "elpatrongoldaaa",
     "urawim",
-    "lomchik67"
+    "lomchik67",
+    "demid22331"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -213,7 +214,8 @@
     8815913993,
     8610821500,
     7758595064,
-    8961334800
+    8961334800,
+    8144849875
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1154,6 +1156,14 @@
       "name": "@Lomchik67",
       "added_at": 1797265214.25641,
       "added_by": "@GermanUstinf",
+      "role": "user"
+    },
+    "demid22331": {
+      "user_id": 8144849875,
+      "username": "Demid22331",
+      "name": "…",
+      "added_at": 1797275506.092538,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   }
