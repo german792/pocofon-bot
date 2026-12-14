@@ -7,7 +7,8 @@
       "lomchik67"
     ],
     "user_ids": [
-      7148172629
+      7148172629,
+      8056255352
     ]
   },
   "allowed_usernames": [
@@ -1148,7 +1149,7 @@
       "role": "user"
     },
     "lomchik67": {
-      "user_id": null,
+      "user_id": 8056255352,
       "username": "Lomchik67",
       "name": "@Lomchik67",
       "added_at": 1797265214.25641,
