@@ -125,7 +125,8 @@
     "yuri14886769",
     "prosto0quzer",
     "elpatrongoldaaa",
-    "urawim"
+    "urawim",
+    "lomchik67"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1142,6 +1143,14 @@
       "username": "urawim",
       "name": "МЯВЛ ИИ",
       "added_at": 1797172296.6821148,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "lomchik67": {
+      "user_id": 8056255352,
+      "username": "Lomchik67",
+      "name": "LOM",
+      "added_at": 1797265139.3553853,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
