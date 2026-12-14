@@ -1,5 +1,6 @@
 import asyncio
 import html
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -21,7 +22,8 @@ from gencpu_client import GenCPUClient
 from ark_client import ArkClient
 from trycena_client import TrycenaClient
 from uvera_client import UveraClient
-from yesand_client import YesAndClient
+from yesand_client import YesAndClient, _normalize_video_sync
+from seele_client import SeeleClient
 from config import (
     MODELS,
     BASE_DIR,
@@ -132,6 +134,11 @@ def _result_keyboard(user_id: int, kind: str = "video", extra_rows=None) -> Inli
             cbtn("Ещё фото", callback_data=f"open_menu:image:{user_id}", icon_key="wand", fallback_emoji="🖼", style="success"),
             cbtn("В видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="primary"),
         ])
+    elif kind == "3d":
+        rows.append([
+            cbtn("Ещё 3D", callback_data=f"open_menu:3d:{user_id}", icon_key="cube", fallback_emoji="🧊", style="success"),
+            cbtn("Видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="primary"),
+        ])
     else:
         rows.append([
             cbtn("Ещё видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="success"),
@@ -154,7 +161,7 @@ def estimate_progress(elapsed: int, duration: int, status: str, server_progress:
         est = min(97, 85 + extra)
 
     if server_progress is not None and server_progress > 0:
-        srv_pct = min(98, int(server_progress * 100))
+        srv_pct = min(98, int(server_progress)) if server_progress > 1 else min(98, int(server_progress * 100))
         return max(est, srv_pct)
     return est
 
@@ -211,6 +218,7 @@ class GenerationQueue:
         trycena_client: Optional[TrycenaClient] = None,
         uvera_client: Optional[UveraClient] = None,
         yesand_client: Optional[YesAndClient] = None,
+        seele_client: Optional[SeeleClient] = None,
     ):
         self.bot = bot
         self.loremotion_client = loremotion_client or LoreMotionClient()
@@ -219,6 +227,7 @@ class GenerationQueue:
         self.trycena_client = trycena_client or TrycenaClient()
         self.uvera_client = uvera_client or UveraClient()
         self.yesand_client = yesand_client or YesAndClient()
+        self.seele_client = seele_client or SeeleClient()
         self.api_client = api_client
         self.v2_client = v2_client
         self.grok_client = grok_client
@@ -308,10 +317,12 @@ class GenerationQueue:
         user_line = f"{ce('astro', '👤')} {job.user_name}\n" if job.user_name else ""
 
         chips = []
-        if backend in ("promptwise_image", "davinci_image", "qwen_image"):
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "yesand_image", "seele_image"):
             head = f"{ce('nova', '🖼')} <b>{model_name}</b> · создаю изображение"
             res_part = f"{job.resolution} · " if job.resolution and model_info.get("resolutions") else ""
             chips.append(f"{res_part}{job.ratio}")
+        elif backend == "seele_3d":
+            head = f"{ce('cube', '🧊')} <b>{model_name}</b> · создаю 3D-модель"
         elif backend in ("promptwise_voice", "davinci_voice"):
             head = f"{ce('voice', '🎙')} <b>{model_name}</b> · озвучиваю текст"
         elif backend in ("promptwise_audio", "davinci_music"):
@@ -377,6 +388,8 @@ class GenerationQueue:
                 self.queue.task_done()
 
     def _get_client_for_backend(self, backend: str):
+        if backend in ("seele_video", "seele_image", "seele_3d"):
+            return self.seele_client
         if backend in ("yesand_video", "yesand_image"):
             return self.yesand_client
         if backend == "uvera":
@@ -463,8 +476,122 @@ class GenerationQueue:
             await self._update_status(job, msg_html)
             return
 
+        # --- BRANCH 0.5: 3D / WORLD GENERATION ---
+        if backend == "seele_3d":
+            payload_3d: Dict[str, Any] = {}
+            try:
+                parsed = json.loads(str(media_url or "{}"))
+                if isinstance(parsed, dict):
+                    payload_3d = parsed
+            except Exception:
+                if str(media_url or "").startswith("http"):
+                    payload_3d = {"urls": [str(media_url)], "summary": ""}
+
+            artifact_urls = [u for u in (payload_3d.get("urls") or []) if isinstance(u, str) and u.startswith("http")]
+            summary_txt = str(payload_3d.get("summary") or "").strip()
+            user_line = f"{ce('astro', '👤')} {job.user_name}\n" if job.user_name else ""
+            ref_part = f"  ·  {ce('pin', '📎')} {ref_count}" if ref_count > 0 else ""
+            base_caption = (
+                f"{ce('cube', '🧊')} <b>3D-генерация готова</b>\n"
+                f"{user_line}\n"
+                f"{_quote(job.prompt)}\n"
+                f"<b>{html.escape(str(model_name))}</b>{ref_part}  ·  {ce('shot', '⚡')} {total_elapsed} с"
+            )
+            if summary_txt:
+                clean_sum = translate_server_error(summary_txt)[:500]
+                base_caption += f"\n\n<i>{html.escape(clean_sum)}</i>"
+
+            kb_3d = _result_keyboard(job.user_id, "3d")
+            sent_any = False
+            ts = int(asyncio.get_event_loop().time())
+
+            await self._update_status(
+                job,
+                self._format_progress_message(
+                    job,
+                    pct=99,
+                    elapsed=total_elapsed,
+                    stage="Скачиваю 3D-файлы с сервера...",
+                ),
+            )
+
+            for idx, art_url in enumerate(artifact_urls[:6]):
+                try:
+                    raw_bytes = await asyncio.wait_for(client.download_media(art_url), timeout=180.0)
+                except Exception as dl_err:
+                    logger.warning(f"3D artifact download failed ({idx+1}): {dl_err}")
+                    continue
+                if not raw_bytes:
+                    continue
+
+                url_path = art_url.split("?", 1)[0].lower()
+                ext = ".glb"
+                for cand in (".glb", ".gltf", ".obj", ".fbx", ".usdz", ".stl", ".ply", ".splat", ".spz", ".zip", ".png", ".jpg", ".jpeg", ".webp", ".mp4"):
+                    if url_path.endswith(cand):
+                        ext = cand
+                        break
+                tmp_path = VIDEOS_DIR / f"3d_{job.user_id}_{ts}_{idx+1}{ext}"
+                tmp_path.write_bytes(raw_bytes)
+                cap = base_caption if not sent_any else None
+                markup = kb_3d if not sent_any else None
+                try:
+                    if ext in (".png", ".jpg", ".jpeg", ".webp"):
+                        send_p = await asyncio.to_thread(_telegram_photo_ready, tmp_path)
+                        await self.bot.send_photo(
+                            chat_id=job.chat_id,
+                            photo=FSInputFile(str(send_p), filename=f"3d_preview_{idx+1}{send_p.suffix}"),
+                            caption=cap,
+                            parse_mode="HTML",
+                            reply_to_message_id=job.reply_to_message_id,
+                            allow_sending_without_reply=True,
+                            reply_markup=markup,
+                        )
+                        if send_p != tmp_path:
+                            send_p.unlink(missing_ok=True)
+                    elif ext == ".mp4":
+                        await self.bot.send_video(
+                            chat_id=job.chat_id,
+                            video=FSInputFile(str(tmp_path), filename=f"3d_preview_{idx+1}.mp4"),
+                            caption=cap,
+                            parse_mode="HTML",
+                            supports_streaming=True,
+                            reply_to_message_id=job.reply_to_message_id,
+                            allow_sending_without_reply=True,
+                            reply_markup=markup,
+                        )
+                    else:
+                        await self.bot.send_document(
+                            chat_id=job.chat_id,
+                            document=FSInputFile(str(tmp_path), filename=f"model_{job.user_id}_{idx+1}{ext}"),
+                            caption=cap,
+                            parse_mode="HTML",
+                            reply_to_message_id=job.reply_to_message_id,
+                            allow_sending_without_reply=True,
+                            reply_markup=markup,
+                        )
+                    sent_any = True
+                except Exception as send_err:
+                    logger.warning(f"3D artifact send failed ({ext}): {send_err}")
+                finally:
+                    tmp_path.unlink(missing_ok=True)
+
+            if sent_any:
+                try:
+                    await self.bot.delete_message(chat_id=job.chat_id, message_id=job.status_message_id)
+                except Exception:
+                    await self._update_status(
+                        job,
+                        f"{ce('party', '🎉')} <b>3D-генерация завершена!</b>\n<i>Файлы отправлены выше ☝️</i>",
+                    )
+            else:
+                await self._update_status(
+                    job,
+                    base_caption + "\n\n<i>Файлы 3D-сцены не вернулись с сервера. Попробуйте уточнить промпт.</i>",
+                )
+            return
+
         # --- BRANCH 1: IMAGE GENERATION ---
-        if backend in ("promptwise_image", "davinci_image", "qwen_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image"):
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image", "seele_image"):
             ts = int(asyncio.get_event_loop().time())
             temp_file = VIDEOS_DIR / f"{job.model_key}_{job.user_id}_{ts}.png"
             raw_file = VIDEOS_DIR / f"raw_{job.model_key}_{job.user_id}_{ts}.png"
@@ -854,7 +981,89 @@ class GenerationQueue:
         all_refs = job.get_all_ref_images()
 
         try:
-            if backend == "yesand_video":
+            if backend == "seele_video":
+                s_refs = list(all_refs)
+                if not s_refs and job.ref_video and not model_info.get("video_ref") and int(model_info.get("ref_limit") or 0) > 0:
+                    v_frame = await extract_frame_from_video(job.ref_video)
+                    if v_frame:
+                        s_refs = [v_frame]
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, job.ratio or "16:9") for b in s_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _seele_v_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                ref_video_url: Optional[str] = None
+                if job.ref_video and model_info.get("video_ref"):
+                    await _seele_v_status("Подготавливаю видео-референс...")
+                    norm_vid = await asyncio.to_thread(_normalize_video_sync, job.ref_video)
+                    try:
+                        ref_video_url = await self.yesand_client.upload_media(norm_vid, kind="video")
+                    except Exception as vid_up_err:
+                        logger.warning(f"Video-ref public upload failed for seele_video: {vid_up_err}")
+                        raise RuntimeError("Не удалось загрузить видео-референс. Попробуйте выбрать Seedance 2.5 или MiniMax.")
+
+                task_id = await self.seele_client.create_video_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration > 0 else 5,
+                    resolution=job.resolution,
+                    ratio=job.ratio,
+                    ref_images=prepared_refs,
+                    ref_video_url=ref_video_url,
+                    ref_mode=job.ref_mode,
+                    status_cb=_seele_v_status,
+                )
+
+            elif backend == "seele_image":
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, job.ratio or "1:1") for b in all_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _seele_i_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=8, elapsed=el, stage=stage_text),
+                    )
+
+                task_id = await self.seele_client.create_image_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    ratio=job.ratio or "1:1",
+                    resolution=job.resolution or "1K",
+                    ref_images=prepared_refs,
+                    status_cb=_seele_i_status,
+                )
+
+            elif backend == "seele_3d":
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, "1:1") for b in all_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _seele_3d_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=6, elapsed=el, stage=stage_text),
+                    )
+
+                task_id = await self.seele_client.create_3d_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    ref_images=prepared_refs,
+                    status_cb=_seele_3d_status,
+                )
+
+            elif backend == "yesand_video":
                 ya_refs = list(all_refs)
                 if not ya_refs and job.ref_video and not model_info.get("video_ref") and int(model_info.get("ref_limit") or 0) > 0:
                     v_frame = await extract_frame_from_video(job.ref_video)
@@ -1283,13 +1492,13 @@ class GenerationQueue:
             if backend in (
                 "promptwise_image", "promptwise_voice", "promptwise_audio",
                 "grok", "minimax", "qwen_image", "davinci_image", "davinci_voice", "davinci_music",
-                "yesand_image",
+                "yesand_image", "seele_image",
             )
             else 5
         )
 
         while True:
-            await asyncio.sleep(poll_sleep)
+            await asyncio.sleep(0.1 if (poll_count == 0 and backend == "seele_image") else poll_sleep)
             poll_count += 1
             elapsed = int(asyncio.get_event_loop().time() - start_time)
 
@@ -1309,12 +1518,20 @@ class GenerationQueue:
             logger.info(f"Task {task_id} status: {status} ({elapsed}s)")
 
             if status in ("succeeded", "completed", "done"):
-                if backend in ("promptwise_image", "qwen_image", "davinci_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image"):
+                if backend in ("promptwise_image", "qwen_image", "davinci_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image", "seele_image"):
                     media_url = (
                         task_info.get("imageUrl")
                         or task_info.get("image_url")
                         or task_info.get("videoUrl")
                         or task_info.get("video_url")
+                    )
+                elif backend == "seele_3d":
+                    media_url = json.dumps(
+                        {
+                            "urls": task_info.get("artifact_urls") or ([task_info["url"]] if task_info.get("url") else []),
+                            "summary": task_info.get("summary") or "",
+                        },
+                        ensure_ascii=False,
                     )
                 elif backend in ("promptwise_voice", "promptwise_audio", "davinci_voice", "davinci_music"):
                     media_url = (
@@ -1520,9 +1737,12 @@ class GenerationQueue:
                 break
 
             if poll_count == 1 or poll_count % 2 == 0:
-                if backend in ("promptwise_image", "qwen_image", "davinci_image"):
+                if backend in ("promptwise_image", "qwen_image", "davinci_image", "yesand_image", "seele_image"):
                     pct = min(95, max(15, elapsed * 4))
                     stage = task_info.get("stage", f"Генерация изображения ({model_info['name']})...")
+                elif backend == "seele_3d":
+                    pct = min(95, max(12, int(srv_progress) if isinstance(srv_progress, (int, float)) and srv_progress > 1 else elapsed * 2))
+                    stage = task_info.get("stage", f"Генерация 3D-сцены ({model_info['name']})...")
                 elif backend in ("promptwise_voice", "davinci_voice"):
                     pct = min(95, max(25, elapsed * 10))
                     stage = task_info.get("stage", f"Синтез речи ({model_info['name']})...")

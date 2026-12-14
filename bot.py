@@ -41,10 +41,12 @@ from config import (
     VIDEO_REF_MODEL_KEYS,
     DEFAULT_VIDEO_REF_MODEL,
     IMAGE_MODEL_KEYS,
+    MODEL_3D_KEYS,
     TEXT_MODEL_KEYS,
     get_model_grid_label,
     DEFAULT_MODEL,
     DEFAULT_IMAGE_MODEL,
+    DEFAULT_3D_MODEL,
     DEFAULT_TEXT_MODEL,
     DEFAULT_DURATION,
     DEFAULT_RESOLUTION,
@@ -77,6 +79,7 @@ from ark_client import ArkClient
 from trycena_client import TrycenaClient
 from uvera_client import UveraClient
 from yesand_client import YesAndClient
+from seele_client import SeeleClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -403,6 +406,7 @@ def get_user_prefs(user_id: int) -> Dict[str, Any]:
         user_prefs[user_id] = {
             "model_key": DEFAULT_MODEL,
             "image_model_key": DEFAULT_IMAGE_MODEL,
+            "model_3d_key": DEFAULT_3D_MODEL,
             "voice_model_key": VOICE_MODEL_KEY,
             "music_model_key": MUSIC_MODEL_KEY,
             "duration": DEFAULT_DURATION,
@@ -425,6 +429,8 @@ def get_user_prefs(user_id: int) -> Dict[str, Any]:
         p["model_key"] = DEFAULT_MODEL
     if p.get("image_model_key") not in IMAGE_MODEL_KEYS:
         p["image_model_key"] = DEFAULT_IMAGE_MODEL
+    if MODEL_3D_KEYS and p.get("model_3d_key") not in MODEL_3D_KEYS:
+        p["model_3d_key"] = DEFAULT_3D_MODEL
     if p.get("voice_model_key") not in VOICE_MODEL_KEYS:
         p["voice_model_key"] = VOICE_MODEL_KEY
     if p.get("music_model_key") not in MUSIC_MODEL_KEYS:
@@ -462,6 +468,8 @@ def tabs_rows(active: str, owner_id: int) -> List[List[InlineKeyboardButton]]:
         _tab_btn("video", "Видео", "rocket", "🎬", active, owner_id),
         _tab_btn("image", "Фото", "wand", "🖼", active, owner_id),
     ]
+    if MODEL_3D_KEYS:
+        row1.append(_tab_btn("3d", "3D", "cube", "🧊", active, owner_id))
     if TEXT_MODEL_KEYS:
         row1.append(_tab_btn("text", "Текст", "idea", "💬", active, owner_id))
     if MOTION_MODEL_KEYS:
@@ -508,12 +516,51 @@ def build_text_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inline
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def build_3d_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> InlineKeyboardMarkup:
+    """Dedicated 3D & World Generation Menu."""
+    cur_model = draft.get("model_key", DEFAULT_3D_MODEL)
+    if cur_model not in MODEL_3D_KEYS:
+        cur_model = DEFAULT_3D_MODEL
+        draft["model_key"] = cur_model
+
+    ref_images: List[bytes] = draft.get("ref_images", [])
+    ref_count = len(ref_images)
+    minfo = MODELS.get(cur_model, MODELS[DEFAULT_3D_MODEL])
+    ref_limit = int(minfo.get("ref_limit") or 4)
+
+    rows = [*tabs_rows("3d", owner_id), *build_model_grid_rows(MODEL_3D_KEYS, cur_model, "sm", owner_id, columns=1)]
+
+    if ref_count == 0:
+        rows.append([
+            cbtn(
+                f"+ Фото-референс (до {ref_limit} шт.)",
+                callback_data=f"ref_hint:{owner_id}",
+                icon_key="pin",
+                fallback_emoji="📎",
+                style="primary",
+            ),
+        ])
+    else:
+        rows.append([
+            cbtn(f"Фото-референсы: {ref_count}/{ref_limit}", callback_data=f"ref_hint:{owner_id}", icon_key="check", fallback_emoji="📎"),
+            cbtn("Очистить", callback_data=f"rclear:{owner_id}", icon_key="ban", fallback_emoji="🗑", style="danger"),
+        ])
+
+    rows.append([
+        cbtn("Сгенерировать 3D", callback_data=f"gen:{owner_id}", icon_key="cube", fallback_emoji="🧊", style="success"),
+        cbtn("Отмена", callback_data=f"can:{owner_id}", icon_key="ban", fallback_emoji="❌", style="danger"),
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def build_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> InlineKeyboardMarkup:
-    """Build dynamic interactive inline keyboard for Video, Photo, Text, Motion, Voice, or Music."""
+    """Build dynamic interactive inline keyboard for Video, Photo, 3D, Text, Motion, Voice, or Music."""
     sync_draft_references(draft)
     menu_mode = draft.get("menu_mode", "video")
     if menu_mode == "image":
         return build_image_settings_keyboard(draft, owner_id)
+    if menu_mode == "3d":
+        return build_3d_settings_keyboard(draft, owner_id)
     if menu_mode == "text":
         return build_text_settings_keyboard(draft, owner_id)
     if menu_mode == "motion":
@@ -1223,11 +1270,42 @@ def format_text_draft_text(draft: Dict[str, Any]) -> str:
     )
 
 
+def format_3d_draft_text(draft: Dict[str, Any]) -> str:
+    cur_model = draft.get("model_key", DEFAULT_3D_MODEL)
+    if cur_model not in MODEL_3D_KEYS:
+        cur_model = DEFAULT_3D_MODEL
+        draft["model_key"] = cur_model
+    minfo = MODELS.get(cur_model, MODELS[DEFAULT_3D_MODEL])
+    prompt_preview = html.escape(str(draft.get("prompt") or "—")[:500])
+    ref_images: List[bytes] = draft.get("ref_images", [])
+    ref_count = len(ref_images)
+    ref_limit = int(minfo.get("ref_limit") or 4)
+    ref_badge = (
+        f"Прикреплено: <b>{ref_count} из {ref_limit} фото</b>"
+        if ref_count > 0
+        else f"По тексту <i>(можно прислать фото в чат — до {ref_limit} шт.)</i>"
+    )
+    user_line = f"{ce('astro', '👤')} <b>Автор:</b> {draft.get('user_name')}\n" if draft.get("user_name") else ""
+    return (
+        f"{ce('cube', '🧊')} <b>Генерация 3D и 3D-миров</b>\n\n"
+        f"{user_line}"
+        f"{ce('console', '🤖')} <b>Модель:</b> {html.escape(minfo['name'])}\n"
+        f"<i>{html.escape(minfo.get('desc', ''))}</i>\n"
+        f"{ce('idea', '📝')} <b>Промпт:</b> <i>{prompt_preview}</i>\n"
+        f"{ce('pin', '📌')} <b>Референсы:</b> {ref_badge}\n"
+        f"{ce('card', '💳')} <b>Стоимость:</b> Бесплатно\n\n"
+        f"{ce('down', '👇')} <i>Выберите 3D-модель и нажмите «Сгенерировать 3D»:</i>\n"
+        f"<code>build: {BUILD_ID}</code>"
+    )
+
+
 def format_draft_text(draft: Dict[str, Any]) -> str:
     sync_draft_references(draft)
     menu_mode = draft.get("menu_mode", "video")
     if menu_mode == "image":
         return format_image_draft_text(draft)
+    if menu_mode == "3d":
+        return format_3d_draft_text(draft)
     if menu_mode == "text":
         return format_text_draft_text(draft)
     if menu_mode == "motion":
@@ -1756,7 +1834,9 @@ def create_draft_for_user(
         refs.append(image_bytes)
 
     active_model = prefs["image_model_key"] if menu_mode == "image" else prefs["model_key"]
-    if menu_mode == "motion":
+    if menu_mode == "3d":
+        active_model = prefs.get("model_3d_key", DEFAULT_3D_MODEL)
+    elif menu_mode == "motion":
         active_model = MOTION_MODEL_KEY
     elif menu_mode == "voice":
         active_model = prefs.get("voice_model_key", VOICE_MODEL_KEY)
@@ -1764,6 +1844,8 @@ def create_draft_for_user(
         active_model = prefs.get("music_model_key", MUSIC_MODEL_KEY)
     if menu_mode == "image" and active_model not in IMAGE_MODEL_KEYS:
         active_model = DEFAULT_IMAGE_MODEL
+    elif menu_mode == "3d" and active_model not in MODEL_3D_KEYS:
+        active_model = DEFAULT_3D_MODEL
     elif menu_mode == "video" and active_model not in VIDEO_MODEL_KEYS:
         active_model = DEFAULT_MODEL
     elif menu_mode == "voice" and active_model not in VOICE_MODEL_KEYS:
@@ -1840,16 +1922,17 @@ async def handle_start_and_help(message: Message, state: FSMContext):
     first_name = message.from_user.first_name if message.from_user else "друг"
     uid = message.from_user.id if message.from_user else 0
 
+    start_row1 = [
+        cbtn("Видео", callback_data=f"open_menu:video:{uid}", icon_key="rocket", fallback_emoji="🎬", style="success"),
+        cbtn("Фото", callback_data=f"open_menu:image:{uid}", icon_key="wand", fallback_emoji="🖼", style="primary"),
+    ]
+    if MODEL_3D_KEYS:
+        start_row1.append(cbtn("3D", callback_data=f"open_menu:3d:{uid}", icon_key="cube", fallback_emoji="🧊", style="primary"))
+    if MOTION_MODEL_KEYS:
+        start_row1.append(cbtn("Motion", callback_data=f"open_menu:motion:{uid}", icon_key="dance", fallback_emoji="🕺", style="primary"))
+
     start_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            cbtn("Видео", callback_data=f"open_menu:video:{uid}", icon_key="rocket", fallback_emoji="🎬", style="success"),
-            cbtn("Фото", callback_data=f"open_menu:image:{uid}", icon_key="wand", fallback_emoji="🖼", style="primary"),
-            cbtn("Motion", callback_data=f"open_menu:motion:{uid}", icon_key="dance", fallback_emoji="🕺", style="primary"),
-        ],
-        [
-            cbtn("Голос", callback_data=f"open_menu:voice:{uid}", icon_key="voice", fallback_emoji="🎙", style="primary"),
-            cbtn("Музыка", callback_data=f"open_menu:music:{uid}", icon_key="mega", fallback_emoji="🎵", style="primary"),
-        ],
+        start_row1,
         [
             cbtn("Камео (@персонажи)", callback_data=f"cameo_menu:{uid}", icon_key="cosmos", fallback_emoji="🎭"),
             cbtn("Ватермарка", callback_data=f"wm_menu:{uid}", icon_key="gem", fallback_emoji="💧"),
@@ -2102,9 +2185,12 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
         return
     tokens = raw.split()
     first_tok = tokens[0].strip()
-    if "auth-token" in raw or first_tok.startswith("base64-"):
+    if first_tok.startswith("c4a_sk_"):
+        queue.seele_client.update_key(first_tok)
+        label = "OpenAPI (key)"
+    elif "auth-token" in raw or first_tok.startswith("base64-"):
         queue.yesand_client.update_tokens(cookie=raw)
-        label = "YesAnd Studio (cookie)"
+        label = "Studio (cookie)"
     elif first_tok.startswith("wtok_"):
         queue.gencpu_client.token = first_tok
         label = "GenCPU"
@@ -3501,7 +3587,7 @@ async def process_photo_batch(
         bot_username = f"@{bot_info.username}".lower()
         cap_lower = caption.lower()
         addressed = (
-            caption.startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/image", "/poster", "/img", "/pic", "/photo", "/banana", "/qwen", "/voice", "/tts", "/eleven", "/elevenlabs", "/grid", "/сетка", "/mesh", "/cameo", "/cameos", "/камео"))
+            caption.startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/image", "/poster", "/img", "/pic", "/photo", "/banana", "/qwen", "/3d", "/model3d", "/world", "/voice", "/tts", "/eleven", "/elevenlabs", "/grid", "/сетка", "/mesh", "/cameo", "/cameos", "/камео"))
             or bot_username in cap_lower
             or (not caption and fresh_draft(user_id) is not None)
         )
@@ -3521,10 +3607,11 @@ async def process_photo_batch(
         return
 
     is_image_cmd = bool(re.search(r"^/(image|poster|img|pic|photo|banana|qwen)", caption, re.I))
+    is_3d_cmd = bool(re.search(r"^/(3d|model3d|world)\b", caption, re.I))
     is_voice_cmd = bool(re.search(r"^/(motion|mc|dance)", caption, re.I))
     is_omni_cmd = bool(re.search(r"^/omni\b", caption, re.I))
     clean_prompt = re.sub(
-        r"^/(video|gen|prompt|v|s2|omni|image|poster|img|pic|photo|banana|qwen|voice|tts|eleven|elevenlabs)(@\w+)?\s*",
+        r"^/(video|gen|prompt|v|s2|omni|image|poster|img|pic|photo|banana|qwen|3d|model3d|world|voice|tts|eleven|elevenlabs)(@\w+)?\s*",
         "",
         caption,
         flags=re.I,
@@ -3582,8 +3669,9 @@ async def process_photo_batch(
         await state.update_data(image_bytes=existing_refs[0], ref_images=existing_refs)
         quick_kb = InlineKeyboardMarkup(inline_keyboard=[
             [
-                cbtn("Открыть меню Видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="success"),
-                cbtn("Открыть меню Фото", callback_data=f"open_menu:image:{user_id}", icon_key="wand", fallback_emoji="🖼", style="primary"),
+                cbtn("Видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="success"),
+                cbtn("Фото", callback_data=f"open_menu:image:{user_id}", icon_key="wand", fallback_emoji="🖼", style="primary"),
+                cbtn("3D", callback_data=f"open_menu:3d:{user_id}", icon_key="cube", fallback_emoji="🧊", style="primary"),
             ]
         ])
         await message.answer(
@@ -3600,10 +3688,12 @@ async def process_photo_batch(
         clean_prompt = (
             "Стилизовать изображение по референсу в высоком качестве"
             if is_image_cmd
+            else "Создать детализированную 3D-модель по фото-референсу"
+            if is_3d_cmd
             else "Анимировать фото, реалистичное кинематографичное видео"
         )
 
-    menu_mode = "image" if is_image_cmd else ("motion" if is_voice_cmd else "video")
+    menu_mode = "image" if is_image_cmd else ("3d" if is_3d_cmd else ("motion" if is_voice_cmd else "video"))
     cur_prefs = get_user_prefs(user_id)
     cur_model = cur_prefs.get("image_model_key" if menu_mode == "image" else "model_key", DEFAULT_IMAGE_MODEL if menu_mode == "image" else DEFAULT_MODEL)
     minfo = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
@@ -3719,6 +3809,9 @@ async def handle_waiting_prompt(message: Message, bot: Bot, state: FSMContext):
             return
         elif cmd in ("/image", "/poster", "/img", "/pic", "/photo", "/banana", "/qwen"):
             target_mode = "image"
+            text = cmd_arg
+        elif cmd in ("/3d", "/model3d", "/world"):
+            target_mode = "3d"
             text = cmd_arg
         elif cmd in ("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/vids"):
             target_mode = "video"
@@ -3969,6 +4062,38 @@ async def handle_image_command(message: Message, command: CommandObject, bot: Bo
         user_name=user_name,
         message_id=message.message_id,
         menu_mode="image",
+    )
+    await show_or_update_menu(message, bot, draft, user_id)
+
+
+@router.message(Command("3d", "model3d", "world", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_3d_command(message: Message, command: CommandObject, bot: Bot, state: FSMContext):
+    """Open Dedicated 3D & World Generation Menu."""
+    data = await state.get_data()
+    state_refs: List[bytes] = list(data.get("ref_images") or [])
+    await state.clear()
+
+    user_id = message.from_user.id
+    user_name = get_user_display_name(message.from_user)
+    prompt_args = (command.args or "").strip()
+
+    found_refs = await get_all_photos_for_message_or_reply(message, bot)
+    ref_images = state_refs if state_refs else found_refs
+
+    if not prompt_args and message.reply_to_message:
+        prompt_args = (message.reply_to_message.caption or message.reply_to_message.text or "").strip()
+
+    if not prompt_args:
+        prompt_args = "Детализированная 3D-модель с реалистичными текстурами и студийным освещением"
+
+    draft = create_draft_for_user(
+        user_id=user_id,
+        prompt=prompt_args,
+        image_bytes=ref_images[0] if ref_images else None,
+        ref_images=ref_images,
+        user_name=user_name,
+        message_id=message.message_id,
+        menu_mode="3d",
     )
     await show_or_update_menu(message, bot, draft, user_id)
 
@@ -5565,6 +5690,8 @@ async def on_open_menu_from_button(call: CallbackQuery, state: FSMContext):
     default_prompt = (
         "Фотореалистичное изображение в высоком разрешении"
         if target_mode == "image"
+        else "Детализированная 3D-модель с реалистичными текстурами"
+        if target_mode == "3d"
         else "" if target_mode in ("motion", "voice", "music")
         else "Кинематографичное видео с плавной динамикой"
     )
@@ -5572,7 +5699,9 @@ async def on_open_menu_from_button(call: CallbackQuery, state: FSMContext):
     if draft:
         draft["menu_mode"] = target_mode
         draft["step"] = "model" if target_mode == "video" else "main"
-        if target_mode == "motion":
+        if target_mode == "3d":
+            draft["model_key"] = get_user_prefs(uid).get("model_3d_key", DEFAULT_3D_MODEL)
+        elif target_mode == "motion":
             draft["model_key"] = MOTION_MODEL_KEY
             draft["resolution"] = draft.get("resolution", "720p")
         elif target_mode == "voice":
@@ -5651,6 +5780,9 @@ async def on_switch_menu_tab(call: CallbackQuery):
     prefs = get_user_prefs(owner_id)
     if target_mode == "image":
         draft["model_key"] = prefs.get("image_model_key", DEFAULT_IMAGE_MODEL)
+    elif target_mode == "3d":
+        mk = prefs.get("model_3d_key", DEFAULT_3D_MODEL)
+        draft["model_key"] = mk if mk in MODEL_3D_KEYS else DEFAULT_3D_MODEL
     elif target_mode == "text":
         draft["model_key"] = draft.get("model_key") if draft.get("model_key") in TEXT_MODEL_KEYS else DEFAULT_TEXT_MODEL
     elif target_mode == "motion":
@@ -5669,7 +5801,7 @@ async def on_switch_menu_tab(call: CallbackQuery):
         draft["model_key"] = mk if mk in VIDEO_MODEL_KEYS else DEFAULT_MODEL
 
     sync_draft_references(draft)
-    tab_notices = {"image": "🖼 Фото", "motion": "🕺 Motion", "voice": "🎙 Голос", "music": "🎵 Музыка"}
+    tab_notices = {"image": "🖼 Фото", "3d": "🧊 3D", "motion": "🕺 Motion", "voice": "🎙 Голос", "music": "🎵 Музыка"}
     await _refresh_draft_menu(call, draft, owner_id, tab_notices.get(target_mode, "🎬 Видео"))
 
 
@@ -6219,6 +6351,10 @@ async def on_set_model(call: CallbackQuery):
         draft["step"] = "main"
         get_user_prefs(owner_id)["image_model_key"] = mkey
         align_image_draft_to_model(draft, minfo, owner_id=owner_id)
+    elif minfo.get("category") == "3d":
+        draft["menu_mode"] = "3d"
+        draft["step"] = "main"
+        get_user_prefs(owner_id)["model_3d_key"] = mkey
     else:
         draft["menu_mode"] = "video"
         get_user_prefs(owner_id)["model_key"] = mkey
@@ -6593,6 +6729,9 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
     elif menu_mode == "music":
         mk = draft.get("model_key")
         model_key = mk if mk in MUSIC_MODEL_KEYS else MUSIC_MODEL_KEY
+    elif menu_mode == "3d":
+        mk = draft.get("model_key")
+        model_key = mk if mk in MODEL_3D_KEYS else DEFAULT_3D_MODEL
     else:
         model_key = draft.get("model_key", DEFAULT_IMAGE_MODEL if menu_mode == "image" else DEFAULT_MODEL)
     if menu_mode == "motion":
@@ -6696,6 +6835,8 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
     chips = []
     if menu_mode == "image":
         chips.append(f"{resolution} · {ratio}")
+    elif menu_mode == "3d":
+        chips.append(f"{ce('cube', '🧊')} 3D")
     elif menu_mode == "motion":
         chips.append(f"{ce('dance', '🕺')} {resolution}")
     elif menu_mode == "voice":
@@ -6721,7 +6862,7 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
         chips.append(f"{ce('cosmos', '🎭')} " + " ".join(f"@{h}" for h in used_cameos[:3]))
     if job.ref_video:
         chips.append(f"{ce('console', '🎞')} видео-реф")
-    if menu_mode not in ("voice", "music"):
+    if menu_mode not in ("voice", "music", "3d"):
         wm_info = watermark_utils.get_watermark_info(job.watermark_id, user_id=call.from_user.id)
         wm_chip = f"{wm_info['short']} + @username" if job.show_watermark_username else wm_info["short"]
         chips.append(f"{ce('gem', '💧')} {wm_chip}")
@@ -6759,6 +6900,7 @@ async def main():
     uvera_client = UveraClient()
     yesand_client = YesAndClient()
     yesand_client.start_keepalive()
+    seele_client = SeeleClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -6767,6 +6909,7 @@ async def main():
         trycena_client=trycena_client,
         uvera_client=uvera_client,
         yesand_client=yesand_client,
+        seele_client=seele_client,
     )
 
     dp["queue"] = queue

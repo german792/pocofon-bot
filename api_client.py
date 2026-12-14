@@ -46,7 +46,7 @@ def translate_server_error(raw_err: str) -> str:
     raw_str = re.sub(r"https?://\S+", "", raw_str, flags=re.I)
     raw_str = re.sub(r"\b[a-zA-Z0-9_-]+-direct\s+API\s+error:\s*", "", raw_str, flags=re.I)
     raw_str = re.sub(
-        r"\b(?:YesAnd\s*Studio|YesAnd|inspova(?:\.ai)?|supabase(?:\.co)?|Uvera|PromptWise|DaVinci|LoreMotion|GenCPU|Trycena|bytedance-direct|bytedance|fal\.ai|replicate|wavespeed)\b",
+        r"\b(?:YesAnd\s*Studio|YesAnd|inspova(?:\.ai)?|supabase(?:\.co)?|seeles(?:\.ai)?|Seele\s*(?:AI|API|Agent)?|koko-temp-bucket|Uvera|PromptWise|DaVinci|LoreMotion|GenCPU|Trycena|bytedance-direct|bytedance|fal\.ai|replicate|wavespeed)\b",
         "",
         raw_str,
         flags=re.I,
