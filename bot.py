@@ -3667,13 +3667,13 @@ async def process_photo_batch(
                 existing_refs.append(img)
         await state.set_state(UserInputState.waiting_for_prompt)
         await state.update_data(image_bytes=existing_refs[0], ref_images=existing_refs)
-        quick_kb = InlineKeyboardMarkup(inline_keyboard=[
-            [
-                cbtn("Видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="success"),
-                cbtn("Фото", callback_data=f"open_menu:image:{user_id}", icon_key="wand", fallback_emoji="🖼", style="primary"),
-                cbtn("3D", callback_data=f"open_menu:3d:{user_id}", icon_key="cube", fallback_emoji="🧊", style="primary"),
-            ]
-        ])
+        quick_row = [
+            cbtn("Видео", callback_data=f"open_menu:video:{user_id}", icon_key="rocket", fallback_emoji="🎬", style="success"),
+            cbtn("Фото", callback_data=f"open_menu:image:{user_id}", icon_key="wand", fallback_emoji="🖼", style="primary"),
+        ]
+        if MODEL_3D_KEYS:
+            quick_row.append(cbtn("3D", callback_data=f"open_menu:3d:{user_id}", icon_key="cube", fallback_emoji="🧊", style="primary"))
+        quick_kb = InlineKeyboardMarkup(inline_keyboard=[quick_row])
         await message.answer(
             f"{ce('wand', '🖼')} <b>Фото-референс получен ({len(existing_refs)} шт.)!</b>\n\n"
             f"• Напишите текстом промпт (что нужно сделать по этому референсу)\n"
@@ -4069,6 +4069,9 @@ async def handle_image_command(message: Message, command: CommandObject, bot: Bo
 @router.message(Command("3d", "model3d", "world", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
 async def handle_3d_command(message: Message, command: CommandObject, bot: Bot, state: FSMContext):
     """Open Dedicated 3D & World Generation Menu."""
+    if not MODEL_3D_KEYS:
+        await message.reply(f"{ce('warn', '⚠️')} 3D-модели временно отключены на сервере, сейчас доступны Видео и Фото.", parse_mode="HTML")
+        return
     data = await state.get_data()
     state_refs: List[bytes] = list(data.get("ref_images") or [])
     await state.clear()
@@ -6899,7 +6902,6 @@ async def main():
     trycena_client = TrycenaClient()
     uvera_client = UveraClient()
     yesand_client = YesAndClient()
-    yesand_client.start_keepalive()
     seele_client = SeeleClient()
     queue = GenerationQueue(
         bot=bot,

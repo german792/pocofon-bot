@@ -1003,11 +1003,13 @@ class GenerationQueue:
                 if job.ref_video and model_info.get("video_ref"):
                     await _seele_v_status("Подготавливаю видео-референс...")
                     norm_vid = await asyncio.to_thread(_normalize_video_sync, job.ref_video)
-                    try:
-                        ref_video_url = await self.yesand_client.upload_media(norm_vid, kind="video")
-                    except Exception as vid_up_err:
-                        logger.warning(f"Video-ref public upload failed for seele_video: {vid_up_err}")
-                        raise RuntimeError("Не удалось загрузить видео-референс. Попробуйте выбрать Seedance 2.5 или MiniMax.")
+                    await _seele_v_status("Загружаю видео-референс на сервер...")
+                    ref_video_url = await self.seele_client.upload_public_media(
+                        norm_vid,
+                        filename="ref.mp4",
+                        content_type="video/mp4",
+                        allow_data_url_fallback=False,
+                    )
 
                 task_id = await self.seele_client.create_video_task(
                     model_info=model_info,

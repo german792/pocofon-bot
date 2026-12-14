@@ -51,7 +51,14 @@ def translate_server_error(raw_err: str) -> str:
         raw_str,
         flags=re.I,
     ).strip()
+    raw_str = re.sub(r"Seedance\s*视频生成失败[:：]\s*", "", raw_str, flags=re.I)
     low = raw_str.lower()
+    if "outputaudiosensitivecontentdetected" in low or "copyright restrictions" in low:
+        return "Фильтр авторских прав отклонил сгенерированный звук ролика. Попробуйте запустить генерацию ещё раз или немного изменить промпт."
+    if "unable to inspect" in low and "reference video" in low:
+        return "Не удалось прочитать формат видео-референса. Попробуйте отправить другое видео (MP4, 3–15 сек)."
+    if "image_url must be http" in low:
+        return "Ошибка передачи фото-референса на сервер. Попробуйте отправить фото ещё раз."
     if "temporarily unavailable" in low or "503 service temporarily unavailable" in low or "502 bad gateway" in low or "504 gateway" in low:
         return "Сервер этой модели временно перегружен. Пожалуйста, повторите запрос через несколько секунд или выберите другую модель!"
     if "服务暂时不可用" in raw_str:

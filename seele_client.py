@@ -7,6 +7,7 @@ Supports:
 """
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -145,6 +146,44 @@ class SeeleClient:
                 raise RuntimeError(f"Ошибка загрузки референса (HTTP {put_resp.status}).")
         return file_id
 
+    async def upload_public_media(
+        self,
+        data: bytes,
+        filename: str = "ref.jpg",
+        content_type: str = "image/jpeg",
+        allow_data_url_fallback: bool = False,
+    ) -> str:
+        """Upload image or video bytes to a direct public HTTPS host returning HTTP 200 raw media.
+        For images, falls back to inline base64 data URL if external upload fails."""
+        sess = await self._get_session()
+        ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36"
+
+        # 1. Primary: pomf.lain.la (direct HTTP 200 raw video/mp4 & image/jpeg, no interstitial)
+        for attempt in range(2):
+            try:
+                form = aiohttp.FormData()
+                form.add_field("files[]", data, filename=filename, content_type=content_type)
+                async with sess.post(
+                    "https://pomf.lain.la/upload.php",
+                    data=form,
+                    headers={"User-Agent": ua},
+                    timeout=aiohttp.ClientTimeout(total=90),
+                ) as resp:
+                    if resp.status == 200:
+                        j = json.loads(await resp.text())
+                        files = j.get("files") or []
+                        if files and isinstance(files[0].get("url"), str) and files[0]["url"].startswith("http"):
+                            return files[0]["url"]
+            except Exception as e:
+                logger.warning(f"[openapi] public upload attempt {attempt + 1} failed: {e}")
+                await asyncio.sleep(1)
+
+        if allow_data_url_fallback:
+            b64 = base64.b64encode(data).decode("ascii")
+            return f"data:{content_type};base64,{b64}"
+
+        raise RuntimeError("Не удалось загрузить файл-референс. Попробуйте повторить через несколько секунд.")
+
     async def create_image_task(
         self,
         model_info: dict,
@@ -218,6 +257,11 @@ class SeeleClient:
         elif st in ("failed", "billing_failed"):
             err = gdata.get("error") or {}
             msg = str(err.get("message") or err.get("code") or "Генерация изображения не удалась.")
+            if image_ids and ("check the information" in msg.lower() or err.get("code") == "IMAGE_GENERATION_FAILED"):
+                raise RuntimeError(
+                    "Редактирование фото по референсу временно недоступно на текущем сервере. "
+                    "Вы можете сгенерировать фото по тексту или оживить это фото во вкладке «Видео»."
+                )
             raise RuntimeError(msg)
 
         self._task_meta[gen_id] = {
@@ -243,30 +287,38 @@ class SeeleClient:
         api_model = str(model_info.get("api_id") or "seedance2_fast_720p")
         gen_types = list(model_info.get("seele_generate_types") or ["text_to_video"])
 
-        image_ids: List[str] = []
+        # Upload reference photos to direct public HTTPS URLs (with base64 data URL fallback).
+        # Note: /v2/api/files image_ids is NOT resolved by video endpoints on the test server,
+        # whereas first_frame_url / last_frame_url with HTTPS or data URLs work reliably.
+        frame_urls: List[str] = []
         raw_imgs = [b for b in (ref_images or []) if b]
         max_refs = int(model_info.get("ref_limit") or 0)
         if raw_imgs and max_refs > 0:
-            raw_imgs = raw_imgs[:min(16, max_refs)]
+            raw_imgs = raw_imgs[:min(2, max_refs)]
             if status_cb:
-                await status_cb(f"Загружаю фото-референсы ({len(raw_imgs)})...")
+                await status_cb(f"Загружаю фото-референс ({len(raw_imgs)})...")
             for idx, img_b in enumerate(raw_imgs):
                 is_png = img_b[:8] == b"\x89PNG\r\n\x1a\n"
                 mime = "image/png" if is_png else "image/jpeg"
                 ext = "png" if is_png else "jpg"
-                fid = await self.upload_file(img_b, filename=f"ref_{idx+1}.{ext}", content_type=mime)
-                image_ids.append(fid)
+                url = await self.upload_public_media(
+                    img_b,
+                    filename=f"frame_{idx+1}.{ext}",
+                    content_type=mime,
+                    allow_data_url_fallback=True,
+                )
+                frame_urls.append(url)
 
         # Pick best generate_type
-        if ref_video_url and "multimodal_reference" in gen_types:
+        if ref_video_url and frame_urls and "multimodal_reference" in gen_types:
             gtype = "multimodal_reference"
         elif ref_video_url and "video_edit" in gen_types:
             gtype = "video_edit"
-        elif len(image_ids) >= 2 and "image_to_video_first_last_frame" in gen_types and (ref_mode in ("frames", "first_last") or "multimodal_reference" not in gen_types):
-            gtype = "image_to_video_first_last_frame"
-        elif len(image_ids) >= 1 and "multimodal_reference" in gen_types and ref_mode not in ("frames", "first_last"):
+        elif ref_video_url and "multimodal_reference" in gen_types:
             gtype = "multimodal_reference"
-        elif len(image_ids) >= 1 and "image_to_video_first_frame" in gen_types:
+        elif len(frame_urls) >= 2 and "image_to_video_first_last_frame" in gen_types:
+            gtype = "image_to_video_first_last_frame"
+        elif len(frame_urls) >= 1 and "image_to_video_first_frame" in gen_types:
             gtype = "image_to_video_first_frame"
         else:
             gtype = "text_to_video"
@@ -276,7 +328,8 @@ class SeeleClient:
         dur = max(dmin, min(dmax, int(duration or 5)))
 
         allowed_ratios = list(model_info.get("ratios") or ["16:9", "9:16", "1:1"])
-        ar = ratio if ratio in allowed_ratios else str(model_info.get("default_ratio") or allowed_ratios[0])
+        req_ratio = "adaptive" if (str(ratio or "").lower() == "auto" and "adaptive" in allowed_ratios) else ratio
+        ar = req_ratio if req_ratio in allowed_ratios else str(model_info.get("default_ratio") or allowed_ratios[0])
 
         body: Dict[str, Any] = {
             "generation_model": api_model,
@@ -292,10 +345,16 @@ class SeeleClient:
             matched_r = next((r for r in allowed_res if r.lower() == req_r), allowed_res[0])
             body["resolution"] = matched_r
 
-        if image_ids:
-            body["image_ids"] = image_ids
-        if ref_video_url and gtype in ("multimodal_reference", "video_edit", "video_extend"):
-            body["video_urls"] = [ref_video_url]
+        if frame_urls:
+            body["first_frame_url"] = frame_urls[0]
+            if len(frame_urls) >= 2 and gtype == "image_to_video_first_last_frame":
+                body["last_frame_url"] = frame_urls[1]
+
+        if ref_video_url:
+            if gtype == "video_edit":
+                body["video_url"] = ref_video_url
+            elif gtype in ("multimodal_reference", "video_extend"):
+                body["video_urls"] = [ref_video_url]
 
         if status_cb:
             await status_cb("Запускаю генерацию видео на сервере...")
