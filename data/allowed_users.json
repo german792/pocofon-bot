@@ -129,7 +129,8 @@
     "elpatrongoldaaa",
     "urawim",
     "lomchik67",
-    "demid22331"
+    "demid22331",
+    "trashpvv"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -215,7 +216,8 @@
     8610821500,
     7758595064,
     8961334800,
-    8144849875
+    8144849875,
+    7699481303
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1172,6 +1174,14 @@
       "name": "…",
       "added_at": 1797340973.455269,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "trashpvv": {
+      "user_id": 7699481303,
+      "username": "trashPvv",
+      "name": "сонки хун @trash",
+      "added_at": 1797346889.164311,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   }
