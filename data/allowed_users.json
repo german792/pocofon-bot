@@ -130,7 +130,8 @@
     "urawim",
     "lomchik67",
     "demid22331",
-    "trashpvv"
+    "trashpvv",
+    "bread_creator"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1181,6 +1182,14 @@
       "username": "trashPvv",
       "name": "сонки хун @trash",
       "added_at": 1797346889.164311,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "bread_creator": {
+      "user_id": 8865875147,
+      "username": "Bread_creator",
+      "name": "хлебные игры",
+      "added_at": 1797448358.5316164,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
