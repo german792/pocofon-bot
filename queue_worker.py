@@ -1090,16 +1090,18 @@ class GenerationQueue:
                     )
 
                 ref_video_url: Optional[str] = None
+                norm_vid_bytes: Optional[bytes] = None
                 if job.ref_video and model_info.get("video_ref"):
                     await _seele_v_status("Подготавливаю видео-референс...")
-                    norm_vid = await asyncio.to_thread(_normalize_video_sync, job.ref_video)
-                    await _seele_v_status("Загружаю видео-референс на сервер...")
-                    ref_video_url = await self.seele_client.upload_public_media(
-                        norm_vid,
-                        filename="ref.mp4",
-                        content_type="video/mp4",
-                        allow_data_url_fallback=False,
-                    )
+                    norm_vid_bytes = await asyncio.to_thread(_normalize_video_sync, job.ref_video)
+                    if not (model_info.get("workspace_only") or int(job.duration or 5) > 15):
+                        await _seele_v_status("Загружаю видео-референс на сервер...")
+                        ref_video_url = await self.seele_client.upload_public_media(
+                            norm_vid_bytes,
+                            filename="ref.mp4",
+                            content_type="video/mp4",
+                            allow_data_url_fallback=False,
+                        )
 
                 task_id = await self.seele_client.create_video_task(
                     model_info=model_info,
@@ -1108,6 +1110,7 @@ class GenerationQueue:
                     resolution=job.resolution,
                     ratio=job.ratio,
                     ref_images=prepared_refs,
+                    ref_video=norm_vid_bytes,
                     ref_video_url=ref_video_url,
                     ref_mode=job.ref_mode,
                     status_cb=_seele_v_status,

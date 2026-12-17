@@ -122,6 +122,8 @@ class SeeleClient:
         resolution: str = "720p",
         ratio: str = "9:16",
         ref_images: Optional[List[bytes]] = None,
+        ref_video: Optional[bytes] = None,
+        ref_video_url: Optional[str] = None,
         status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
         """Create a brand-new clean workspace for every generation and invoke the target model (e.g. Seedance 2.5 up to 30s)."""
@@ -171,7 +173,7 @@ class SeeleClient:
         if not canvas_id:
             raise RuntimeError(f"Сервер временно недоступен (HTTP {last_status or 503}). Повторите через несколько секунд.")
 
-        # 2. Upload reference images if provided
+        # 2. Upload reference images & video if provided
         file_urls: List[str] = []
         raw_imgs = [b for b in (ref_images or []) if b]
         max_refs = int(model_info.get("ref_limit") or 2)
@@ -186,6 +188,17 @@ class SeeleClient:
                 url = await self.upload_workspace_file(img_b, filename=f"frame_{idx+1}.{ext}", content_type=mime)
                 file_urls.append(url)
 
+        has_vid_ref = False
+        if ref_video:
+            if status_cb:
+                await status_cb("Загружаю видео-референс в воркспейс...")
+            vurl = await self.upload_workspace_file(ref_video, filename="ref.mp4", content_type="video/mp4")
+            file_urls.append(vurl)
+            has_vid_ref = True
+        elif ref_video_url:
+            file_urls.append(ref_video_url)
+            has_vid_ref = True
+
         dmin = int(model_info.get("duration_min") or 4)
         dmax = int(model_info.get("duration_max") or 30)
         dur = max(dmin, min(dmax, int(duration or 5)))
@@ -196,20 +209,30 @@ class SeeleClient:
 
         api_model = str(model_info.get("api_id") or "seedance2_5_720p")
         model_label = str(model_info.get("name") or "Seedance 2.5")
-        if len(file_urls) >= 2:
+        if has_vid_ref:
+            gtype_hint = "multimodal_reference (use the attached video as video_urls reference and any attached image as reference)"
+            dur_line = f"- duration: auto / follow input video (for video editing omit duration or set -1; otherwise {dur} seconds)"
+            ar_line = "- aspect_ratio: adaptive"
+        elif len(file_urls) >= 2:
             gtype_hint = "image_to_video_first_last_frame (use the 1st attached image as first_frame and 2nd attached image as last_frame)"
+            dur_line = f"- duration: {dur} seconds"
+            ar_line = f"- aspect_ratio: {ar}"
         elif len(file_urls) == 1:
             gtype_hint = "image_to_video_first_frame (use the attached image as first_frame)"
+            dur_line = f"- duration: {dur} seconds"
+            ar_line = f"- aspect_ratio: {ar}"
         else:
             gtype_hint = "text_to_video"
+            dur_line = f"- duration: {dur} seconds"
+            ar_line = f"- aspect_ratio: {ar}"
 
         agent_prompt = (
             f"Generate a video directly using model_choice `{api_model}` ({model_label}). "
             f"Do NOT ask any clarifying questions and do NOT explain — immediately execute the video generation tool with these exact parameters:\n"
             f"- model_choice: {api_model}\n"
             f"- generate_type: {gtype_hint}\n"
-            f"- duration: {dur} seconds\n"
-            f"- aspect_ratio: {ar}\n"
+            f"{dur_line}\n"
+            f"{ar_line}\n"
             f"- resolution: {resolution or '720p'}\n"
             f"- prompt: {(prompt or '').strip()}"
         )
@@ -641,6 +664,7 @@ class SeeleClient:
         resolution: str = "720p",
         ratio: str = "16:9",
         ref_images: Optional[List[bytes]] = None,
+        ref_video: Optional[bytes] = None,
         ref_video_url: Optional[str] = None,
         ref_mode: str = "ref",
         status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
@@ -656,6 +680,8 @@ class SeeleClient:
                     resolution=resolution,
                     ratio=ratio,
                     ref_images=ref_images,
+                    ref_video=ref_video,
+                    ref_video_url=ref_video_url,
                     status_cb=status_cb,
                 )
             except Exception as ws_err:
@@ -666,6 +692,15 @@ class SeeleClient:
 
         api_model = str(model_info.get("api_id") or "seedance2_fast_720p")
         gen_types = list(model_info.get("seele_generate_types") or ["text_to_video"])
+
+        if ref_video and not ref_video_url and model_info.get("video_ref"):
+            if status_cb:
+                await status_cb("Загружаю видео-референс...")
+            ref_video_url = await self.upload_public_media(
+                ref_video,
+                filename="ref.mp4",
+                content_type="video/mp4",
+            )
 
         # Upload reference photos to direct public HTTPS URLs (with base64 data URL fallback).
         # Note: /v2/api/files image_ids is NOT resolved by video endpoints on the test server,
@@ -718,6 +753,12 @@ class SeeleClient:
             "duration": dur,
             "generate_type": gtype,
         }
+
+        # Seedance 2.5 requires aspect_ratio='adaptive' and omitted duration (auto/-1)
+        # when editing/referencing an input video via multimodal_reference.
+        if api_model.startswith("seedance2_5") and ref_video_url:
+            body["aspect_ratio"] = "adaptive"
+            body.pop("duration", None)
 
         allowed_res = list(model_info.get("seele_resolutions") or [])
         if allowed_res:
