@@ -1455,3 +1455,59 @@ async def extract_audio_from_video(video_bytes: bytes) -> Optional[bytes]:
         temp_out.unlink(missing_ok=True)
     return None
 
+
+async def remove_source_tv_watermark(input_path: Path, output_path: Path) -> bool:
+    """Remove the top-right source TV badge cleanly using calibrated ffmpeg delogo."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width,height",
+            "-of", "csv=p=0:s=x",
+            str(input_path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=15.0)
+        dim = stdout.decode("utf-8", "ignore").strip().splitlines()[0]
+        w_str, h_str = dim.split("x", 1)
+        vid_w, vid_h = int(w_str), int(h_str)
+    except Exception as e:
+        logger.warning(f"remove_source_tv_watermark probe failed: {e}")
+        return False
+
+    if vid_w < 160 or vid_h < 160:
+        return False
+
+    # Measured exact badge on 720x1280: x=454..683 (w=230), y=38..79 (h=42), right=36, top=38
+    # Scale proportionally by short side with generous +7px safety margin so delogo samples clean background
+    short_side = min(vid_w, vid_h)
+    box_w = max(20, int(round(short_side * 0.342)))
+    box_h = max(14, int(round(short_side * 0.080)))
+    right_margin = max(2, int(round(short_side * 0.039)))
+    top_margin = max(2, int(round(short_side * 0.042)))
+
+    dx = max(1, vid_w - right_margin - box_w)
+    dy = max(1, top_margin)
+    dw = min(box_w, vid_w - dx - 2)
+    dh = min(box_h, vid_h - dy - 2)
+    if dw <= 8 or dh <= 8:
+        return False
+
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-i", str(input_path),
+        "-vf", f"delogo=x={dx}:y={dy}:w={dw}:h={dh}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        str(output_path),
+    ]
+    rc, err = await _run_ffmpeg_command(cmd, timeout=180.0)
+    if rc == 0 and output_path.exists() and output_path.stat().st_size > 1000:
+        logger.info(f"Removed source TV watermark ({vid_w}x{vid_h}, delogo={dx},{dy},{dw}x{dh})")
+        return True
+    logger.warning(f"remove_source_tv_watermark failed (rc={rc}): {err[:200]}")
+    output_path.unlink(missing_ok=True)
+    return False
+

@@ -710,22 +710,26 @@ class SeeleClient:
 
             # 2. Check session generationStatus
             gen_st = 1
+            session_checked = False
             try:
                 async with sess.get(
                     f"{self.web_base_url}/api/v1/ugc/canvas/sessions/{task_id}",
                     headers=self._web_headers(),
                     timeout=aiohttp.ClientTimeout(total=20),
                 ) as sresp:
-                    sdata = await sresp.json()
-                    sessions = sdata.get("data") or []
-                    if sessions:
-                        gen_st = int(sessions[0].get("generationStatus") or 0)
+                    if sresp.status == 200:
+                        sdata = json.loads(await sresp.text())
+                        sessions = sdata.get("data") or []
+                        if sessions:
+                            gen_st = int(sessions[0].get("generationStatus") or 0)
+                            session_checked = True
             except Exception:
                 pass
 
-            if gen_st == 0 and elapsed > 20:
-                # Double-check turn history for any MP4 link before declaring idle/failed
+            if session_checked and gen_st == 0 and elapsed > 45:
+                # Check turn history: may already have an MP4 link OR still have running/creating tool calls!
                 turn_id = meta.get("turn_id") or ""
+                still_running_tool = False
                 if turn_id:
                     try:
                         async with sess.get(
@@ -733,32 +737,38 @@ class SeeleClient:
                             headers=self._web_headers(),
                             timeout=aiohttp.ClientTimeout(total=20),
                         ) as tresp:
-                            ttxt = await tresp.text()
-                            m_mp4 = re.search(r"https://[^\s\"'\\]+\.mp4(?:\?[^\s\"'\\]+)?", ttxt)
-                            if m_mp4:
-                                cu = m_mp4.group(0)
-                                self._task_meta.pop(task_id, None)
-                                return {
-                                    "status": "succeeded",
-                                    "progress": 100,
-                                    "video_url": cu,
-                                    "videoUrl": cu,
-                                    "url": cu,
-                                }
+                            if tresp.status == 200:
+                                ttxt = await tresp.text()
+                                m_mp4 = re.search(r"https://[^\s\"'\\]+\.mp4(?:\?[^\s\"'\\]+)?", ttxt)
+                                if m_mp4:
+                                    cu = m_mp4.group(0)
+                                    self._task_meta.pop(task_id, None)
+                                    return {
+                                        "status": "succeeded",
+                                        "progress": 100,
+                                        "video_url": cu,
+                                        "videoUrl": cu,
+                                        "url": cu,
+                                    }
+                                if '"status":"running"' in ttxt or '"status":"creating"' in ttxt:
+                                    still_running_tool = True
                     except Exception:
-                        pass
-                meta["idle_polls"] = int(meta.get("idle_polls") or 0) + 1
-                if meta["idle_polls"] >= 4:
-                    self._task_meta.pop(task_id, None)
-                    return {
-                        "status": "failed",
-                        "error": "Генерация видео в воркспейсе завершилась без результата. Попробуйте повторить или уточнить промпт.",
-                    }
+                        still_running_tool = True
+                if still_running_tool:
+                    meta["idle_polls"] = 0
+                else:
+                    meta["idle_polls"] = int(meta.get("idle_polls") or 0) + 1
+                    if elapsed > 180 and meta["idle_polls"] >= 12:
+                        self._task_meta.pop(task_id, None)
+                        return {
+                            "status": "failed",
+                            "error": "Генерация видео в воркспейсе завершилась без результата. Попробуйте повторить или уточнить промпт.",
+                        }
             else:
                 meta["idle_polls"] = 0
 
-            dur_est = max(90.0, float(meta.get("duration") or 15) * 9.0)
-            pct = min(95, 10 + int((elapsed / dur_est) * 84))
+            dur_est = max(120.0, float(meta.get("duration") or 16) * 14.0)
+            pct = min(96, 8 + int((elapsed / dur_est) * 87))
             return {"status": "running", "progress": pct}
 
         if meta.get("kind") == "job":

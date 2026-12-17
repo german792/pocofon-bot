@@ -41,6 +41,7 @@ from watermark_utils import (
     apply_watermark_image,
     extract_frame_from_video,
     extract_audio_from_video,
+    remove_source_tv_watermark,
 )
 
 logger = logging.getLogger(__name__)
@@ -834,6 +835,26 @@ class GenerationQueue:
             raw_file = VIDEOS_DIR / f"raw_{job.model_key}_{job.user_id}_{ts}.mp4"
             raw_file.write_bytes(video_bytes)
             logger.info(f"Saved raw video to {raw_file} ({len(video_bytes)} bytes)")
+
+            # Strip source top-right TV badge on workspace-generated videos before applying our watermark
+            if backend == "seele_video" and (model_info.get("workspace_only") or int(job.duration or 0) > 15):
+                await self._update_status(
+                    job,
+                    self._format_progress_message(
+                        job,
+                        pct=99,
+                        elapsed=total_elapsed,
+                        stage="Очищаю исходную метку с видео..."
+                    )
+                )
+                cleaned_file = VIDEOS_DIR / f"clean_{job.model_key}_{job.user_id}_{ts}.mp4"
+                try:
+                    if await remove_source_tv_watermark(raw_file, cleaned_file):
+                        raw_file.unlink(missing_ok=True)
+                        raw_file = cleaned_file
+                except Exception as clean_err:
+                    logger.warning(f"Source TV watermark cleanup skipped: {clean_err}")
+                    cleaned_file.unlink(missing_ok=True)
 
             strip_gemini = bool(model_info.get("strip_gemini_watermark") or backend == "google_vids")
             if strip_gemini:
