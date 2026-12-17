@@ -131,7 +131,8 @@
     "lomchik67",
     "demid22331",
     "trashpvv",
-    "bread_creator"
+    "bread_creator",
+    "pug0d"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -218,7 +219,8 @@
     7758595064,
     8961334800,
     8144849875,
-    7699481303
+    7699481303,
+    8061151879
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1199,6 +1201,14 @@
       "name": "Yurus",
       "added_at": 1797491759.22822,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "pug0d": {
+      "user_id": 8061151879,
+      "username": "pUg0d",
+      "name": "Захар",
+      "added_at": 1797517963.745658,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   }
