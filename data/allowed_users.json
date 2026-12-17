@@ -133,7 +133,8 @@
     "trashpvv",
     "bread_creator",
     "pug0d",
-    "gndooosh"
+    "gndooosh",
+    "platon127"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -222,7 +223,8 @@
     8144849875,
     7699481303,
     8061151879,
-    6394551180
+    6394551180,
+    6442425506
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1218,6 +1220,14 @@
       "username": "Gndooosh",
       "name": "Ракаю",
       "added_at": 1797523991.1840012,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "platon127": {
+      "user_id": 6442425506,
+      "username": "Platon127",
+      "name": "Plata$",
+      "added_at": 1797528395.1106036,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
