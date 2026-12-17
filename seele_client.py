@@ -132,25 +132,44 @@ class SeeleClient:
         if status_cb:
             await status_cb("Создаю новый воркспейс для генерации...")
 
-        # 1. Always create a brand new workspace
-        async with sess.post(
-            f"{self.web_base_url}/api/v1/app/canvas/create",
-            headers=self._web_headers(),
-            json={"engineType": "unknown"},
-            timeout=aiohttp.ClientTimeout(total=30),
-        ) as resp:
-            raw_txt = await resp.text()
+        # 1. Always create a brand new workspace (with automatic retries on transient 502/503/504)
+        canvas_id = ""
+        last_status = 0
+        for attempt in range(1, 5):
             try:
-                cres = json.loads(raw_txt)
-            except Exception:
-                cres = {}
-            if resp.status == 401 or cres.get("code") in (401, 1001, 1002):
-                raise RuntimeError("Сессия генерации истекла. Администратору нужно обновить токен через /token.")
-            if resp.status >= 400 or cres.get("code") != 0:
-                raise RuntimeError(f"Не удалось создать рабочее пространство (HTTP {resp.status}).")
-            canvas_id = str((cres.get("data") or {}).get("id") or "")
-            if not canvas_id:
-                raise RuntimeError("Сервер не вернул ID рабочего пространства.")
+                async with sess.post(
+                    f"{self.web_base_url}/api/v1/app/canvas/create",
+                    headers=self._web_headers(),
+                    json={"engineType": "unknown"},
+                    timeout=aiohttp.ClientTimeout(total=30),
+                ) as resp:
+                    last_status = resp.status
+                    raw_txt = await resp.text()
+                    try:
+                        cres = json.loads(raw_txt)
+                    except Exception:
+                        cres = {}
+                    if resp.status == 401 or cres.get("code") in (401, 1001, 1002):
+                        raise RuntimeError("Сессия генерации истекла. Администратору нужно обновить токен через /token.")
+                    if resp.status in (500, 502, 503, 504) and attempt < 4:
+                        logger.warning(f"[workspace] canvas/create HTTP {resp.status} (attempt {attempt}/4), retrying...")
+                        await asyncio.sleep(3 * attempt)
+                        continue
+                    if resp.status >= 400 or cres.get("code") != 0:
+                        raise RuntimeError(f"Не удалось создать рабочее пространство (HTTP {resp.status}).")
+                    canvas_id = str((cres.get("data") or {}).get("id") or "")
+                    if canvas_id:
+                        break
+            except RuntimeError:
+                raise
+            except Exception as e:
+                if attempt < 4:
+                    logger.warning(f"[workspace] canvas/create error (attempt {attempt}/4): {e}")
+                    await asyncio.sleep(3 * attempt)
+                    continue
+                raise RuntimeError(f"Сетевая ошибка при создании рабочего пространства: {e}")
+        if not canvas_id:
+            raise RuntimeError(f"Сервер временно недоступен (HTTP {last_status or 503}). Повторите через несколько секунд.")
 
         # 2. Upload reference images if provided
         file_urls: List[str] = []
@@ -213,20 +232,27 @@ class SeeleClient:
             "user_lang": "en-US",
             "version": "2026-01-12",
         }
-        async with sess.post(
-            f"{self.web_base_url}/api/v1/app/canvas/sendMessage",
-            headers=self._web_headers(),
-            json=payload,
-            timeout=aiohttp.ClientTimeout(total=45),
-        ) as resp:
-            stxt = await resp.text()
-            try:
-                sres = json.loads(stxt)
-            except Exception:
-                sres = {}
-            if resp.status >= 400 or sres.get("code") != 0:
-                raise RuntimeError(f"Ошибка запуска генерации в воркспейсе (HTTP {resp.status}).")
-            turn_id = str((sres.get("data") or {}).get("turnId") or "")
+        turn_id = ""
+        for attempt in range(1, 4):
+            async with sess.post(
+                f"{self.web_base_url}/api/v1/app/canvas/sendMessage",
+                headers=self._web_headers(),
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=45),
+            ) as resp:
+                stxt = await resp.text()
+                try:
+                    sres = json.loads(stxt)
+                except Exception:
+                    sres = {}
+                if resp.status in (500, 502, 503, 504) and attempt < 3:
+                    logger.warning(f"[workspace] sendMessage HTTP {resp.status} (attempt {attempt}/3), retrying...")
+                    await asyncio.sleep(3 * attempt)
+                    continue
+                if resp.status >= 400 or sres.get("code") != 0:
+                    raise RuntimeError(f"Ошибка запуска генерации в воркспейсе (HTTP {resp.status}).")
+                turn_id = str((sres.get("data") or {}).get("turnId") or "")
+                break
 
         self._task_meta[canvas_id] = {
             "kind": "workspace",
@@ -471,17 +497,24 @@ class SeeleClient:
         ref_mode: str = "ref",
         status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
-        # Route workspace-backed models (e.g. Seedance 2.5 up to 30s) to a fresh workspace per generation
+        # Route workspace-backed models (e.g. Seedance 2.5 up to 30s) to a fresh workspace per generation.
+        # If workspace temporarily returns 502/503 and duration <= 15s, seamlessly fall back to direct OpenAPI.
         if (model_info.get("workspace_only") or int(duration or 5) > 15) and self.web_auth_token:
-            return await self.create_workspace_video_task(
-                model_info=model_info,
-                prompt=prompt,
-                duration=duration,
-                resolution=resolution,
-                ratio=ratio,
-                ref_images=ref_images,
-                status_cb=status_cb,
-            )
+            try:
+                return await self.create_workspace_video_task(
+                    model_info=model_info,
+                    prompt=prompt,
+                    duration=duration,
+                    resolution=resolution,
+                    ratio=ratio,
+                    ref_images=ref_images,
+                    status_cb=status_cb,
+                )
+            except Exception as ws_err:
+                if int(duration or 5) <= 15 and self.api_key and any(c in str(ws_err) for c in ("502", "503", "504", "недоступен")):
+                    logger.warning(f"[workspace] transient error ({ws_err}), falling back to direct OpenAPI for {duration}s")
+                else:
+                    raise
 
         api_model = str(model_info.get("api_id") or "seedance2_fast_720p")
         gen_types = list(model_info.get("seele_generate_types") or ["text_to_video"])
