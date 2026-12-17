@@ -285,6 +285,8 @@ class SeeleClient:
             "cached": None,
             "created_at": time.time(),
             "idle_polls": 0,
+            "input_urls": {u.split("?", 1)[0] for u in file_urls if isinstance(u, str)},
+            "input_names": {u.split("?", 1)[0].rsplit("/", 1)[-1] for u in file_urls if isinstance(u, str)},
         }
         return canvas_id
 
@@ -535,6 +537,8 @@ class SeeleClient:
             "cached": None,
             "created_at": time.time(),
             "idle_polls": 0,
+            "input_urls": {u.split("?", 1)[0] for u in file_urls if isinstance(u, str)},
+            "input_names": {u.split("?", 1)[0].rsplit("/", 1)[-1] for u in file_urls if isinstance(u, str)},
         }
         return canvas_id
 
@@ -892,12 +896,31 @@ class SeeleClient:
             except Exception:
                 assets = []
             want_image = meta.get("media") == "image"
+            input_urls = set(meta.get("input_urls") or ())
+            input_names = set(meta.get("input_names") or ())
+
+            def _is_input_ref(url_str: str) -> bool:
+                base = (url_str or "").split("?", 1)[0]
+                if base in input_urls:
+                    return True
+                fname = base.rsplit("/", 1)[-1]
+                if fname and fname in input_names:
+                    return True
+                # Also skip generic user-upload paths when waiting for a generated output
+                if "/user_upload/" in base.lower() or "/uploads/" in base.lower():
+                    return True
+                return False
+
             for a in assets:
                 ext = a.get("ext") or {}
+                # Skip assets explicitly marked as user-uploaded inputs
+                src_tag = str(a.get("source") or ext.get("source") or a.get("assetsSource") or "").lower()
+                if src_tag in ("upload", "user_upload", "input", "reference"):
+                    continue
                 u = str(a.get("assetsUrl") or "")
                 cand_urls = [u] + [str(x) for x in (ext.get("urls") or []) if isinstance(x, str)]
                 for cu in cand_urls:
-                    if not cu.startswith("http"):
+                    if not cu.startswith("http") or _is_input_ref(cu):
                         continue
                     cl = cu.lower()
                     if want_image:
@@ -952,17 +975,28 @@ class SeeleClient:
                         ) as tresp:
                             if tresp.status == 200:
                                 ttxt = await tresp.text()
-                                m_mp4 = re.search(r"https://[^\s\"'\\]+\.mp4(?:\?[^\s\"'\\]+)?", ttxt)
-                                if m_mp4:
-                                    cu = m_mp4.group(0)
-                                    self._task_meta.pop(task_id, None)
-                                    return {
-                                        "status": "succeeded",
-                                        "progress": 100,
-                                        "video_url": cu,
-                                        "videoUrl": cu,
-                                        "url": cu,
-                                    }
+                                if want_image:
+                                    for cu in re.findall(r"https://[^\s\"'\\]+\.(?:png|jpg|jpeg|webp)(?:\?[^\s\"'\\]+)?", ttxt, flags=re.IGNORECASE):
+                                        if not _is_input_ref(cu) and "avatar" not in cu.lower():
+                                            self._task_meta.pop(task_id, None)
+                                            return {
+                                                "status": "succeeded",
+                                                "progress": 100,
+                                                "image_url": cu,
+                                                "imageUrl": cu,
+                                                "url": cu,
+                                            }
+                                else:
+                                    for cu in re.findall(r"https://[^\s\"'\\]+\.mp4(?:\?[^\s\"'\\]+)?", ttxt, flags=re.IGNORECASE):
+                                        if not _is_input_ref(cu):
+                                            self._task_meta.pop(task_id, None)
+                                            return {
+                                                "status": "succeeded",
+                                                "progress": 100,
+                                                "video_url": cu,
+                                                "videoUrl": cu,
+                                                "url": cu,
+                                            }
                                 if '"status":"running"' in ttxt or '"status":"creating"' in ttxt:
                                     still_running_tool = True
                     except Exception:
@@ -975,12 +1009,12 @@ class SeeleClient:
                         self._task_meta.pop(task_id, None)
                         return {
                             "status": "failed",
-                            "error": "Генерация видео в воркспейсе завершилась без результата. Попробуйте повторить или уточнить промпт.",
+                            "error": "Генерация в воркспейсе завершилась без результата. Попробуйте повторить или уточнить промпт.",
                         }
             else:
                 meta["idle_polls"] = 0
 
-            dur_est = max(120.0, float(meta.get("duration") or 16) * 14.0)
+            dur_est = 35.0 if want_image else max(120.0, float(meta.get("duration") or 16) * 14.0)
             pct = min(96, 8 + int((elapsed / dur_est) * 87))
             return {"status": "running", "progress": pct}
 
