@@ -25,6 +25,7 @@ from uvera_client import UveraClient
 from yesand_client import YesAndClient, _normalize_video_sync
 from seele_client import SeeleClient
 from rh_studio_client import RHStudioClient
+from alteredreality_client import AlteredRealityClient
 from config import (
     MODELS,
     BASE_DIR,
@@ -222,6 +223,7 @@ class GenerationQueue:
         yesand_client: Optional[YesAndClient] = None,
         seele_client: Optional[SeeleClient] = None,
         rh_studio_client: Optional[RHStudioClient] = None,
+        ar_client: Optional[AlteredRealityClient] = None,
     ):
         self.bot = bot
         self.loremotion_client = loremotion_client or LoreMotionClient()
@@ -232,6 +234,7 @@ class GenerationQueue:
         self.yesand_client = yesand_client or YesAndClient()
         self.seele_client = seele_client or SeeleClient()
         self.rh_studio_client = rh_studio_client or RHStudioClient()
+        self.ar_client = ar_client or AlteredRealityClient()
         self.api_client = api_client
         self.v2_client = v2_client
         self.grok_client = grok_client
@@ -392,6 +395,8 @@ class GenerationQueue:
                 self.queue.task_done()
 
     def _get_client_for_backend(self, backend: str):
+        if backend == "alteredreality":
+            return self.ar_client
         if backend == "rh_studio":
             return self.rh_studio_client
         if backend in ("seele_video", "seele_image", "seele_3d"):
@@ -1007,7 +1012,37 @@ class GenerationQueue:
         all_refs = job.get_all_ref_images()
 
         try:
-            if backend == "rh_studio":
+            if backend == "alteredreality":
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, job.ratio or "9:16") for b in all_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _ar_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                ref_vid = job.ref_video
+                if ref_vid:
+                    await _ar_status("Подготавливаю видео-референс...")
+                    ref_vid = await asyncio.to_thread(_normalize_video_sync, ref_vid)
+
+                task_id = await self.ar_client.create_video_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration > 0 else 5,
+                    resolution=job.resolution or "720p",
+                    ratio=job.ratio or "9:16",
+                    generate_audio=job.generate_audio,
+                    ref_images=prepared_refs,
+                    ref_video=ref_vid,
+                    status_cb=_ar_status,
+                )
+
+            elif backend == "rh_studio":
                 prepared_refs = [
                     image_utils.prepare_user_image(b, job.ratio or "9:16") for b in all_refs if b
                 ]

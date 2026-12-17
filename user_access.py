@@ -73,6 +73,12 @@ def _fetch_from_github_sync():
                     for uid in gh_data.get("allowed_user_ids", []):
                         if uid not in _access_cache.get("allowed_user_ids", []):
                             _access_cache["allowed_user_ids"].append(uid)
+                    for u in gh_data.get("dm_usernames", []):
+                        if u.lower() not in [x.lower() for x in _access_cache.setdefault("dm_usernames", [])]:
+                            _access_cache["dm_usernames"].append(u)
+                    for uid in gh_data.get("dm_user_ids", []):
+                        if uid not in _access_cache.setdefault("dm_user_ids", []):
+                            _access_cache["dm_user_ids"].append(uid)
                     for gid, ginfo in gh_data.get("allowed_groups", {}).items():
                         if gid not in _access_cache.get("allowed_groups", {}):
                             _access_cache["allowed_groups"][gid] = ginfo
@@ -405,6 +411,123 @@ def list_admins() -> Dict[str, List[Any]]:
     unames = list(dict.fromkeys([u.lower() for u in admins.get("usernames", [])] + list(DEFAULT_ADMIN_USERNAMES)))
     uids = list(dict.fromkeys([int(x) for x in admins.get("user_ids", [])] + [int(x) for x in getattr(config, "ADMIN_TELEGRAM_IDS", [])]))
     return {"usernames": unames, "user_ids": uids}
+
+
+def is_dm_allowed(user: Optional[User]) -> bool:
+    """Strict DM (private chat / ЛС) check: ONLY admins or explicitly granted /addls users."""
+    if not user:
+        return False
+    if is_admin(user):
+        return True
+    data = _load_access_data()
+    dm_ids = {int(x) for x in data.get("dm_user_ids", []) if str(x).lstrip("-").isdigit()}
+    if user.id and user.id in dm_ids:
+        return True
+    uname = (user.username or "").strip().lower()
+    dm_unames = {str(u).lstrip("@").strip().lower() for u in data.get("dm_usernames", [])}
+    if uname and uname in dm_unames:
+        if user.id and user.id not in dm_ids:
+            data.setdefault("dm_user_ids", []).append(int(user.id))
+            _save_access_data()
+        return True
+    return False
+
+
+def grant_dm_access(
+    identifier: str = "",
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+    added_by: str = "admin",
+) -> Tuple[bool, str]:
+    """Grant a user permission to message and generate in bot DM (ЛС)."""
+    data = _load_access_data()
+    dm_ids: List[int] = data.setdefault("dm_user_ids", [])
+    dm_unames: List[str] = data.setdefault("dm_usernames", [])
+
+    clean = _clean_identifier(identifier)
+    uid = user_id
+    uname = (username or "").lstrip("@").strip().lower()
+    if clean:
+        if clean.isdigit():
+            uid = uid or int(clean)
+        else:
+            uname = uname or clean.lower()
+
+    if not uid and not uname:
+        return False, "❌ Укажите @username, Telegram ID или ответьте на сообщение пользователя."
+
+    added = False
+    if uname and uname not in [u.lower() for u in dm_unames]:
+        dm_unames.append(uname)
+        added = True
+    if uid and int(uid) not in dm_ids:
+        dm_ids.append(int(uid))
+        added = True
+    # Also ensure allowed_usernames/ids includes them so callbacks/features work seamlessly
+    if uname and uname not in [u.lower() for u in data.get("allowed_usernames", [])]:
+        data.setdefault("allowed_usernames", []).append(uname)
+    if uid and int(uid) not in data.get("allowed_user_ids", []):
+        data.setdefault("allowed_user_ids", []).append(int(uid))
+
+    _save_access_data()
+    label = f"@{uname}" if uname else f"ID <code>{uid}</code>"
+    if uname and uid:
+        label = f"@{uname} (ID <code>{uid}</code>)"
+    if added:
+        return True, f"✅ Пользователю {label} <b>открыт доступ в ЛС бота</b>."
+    return True, f"ℹ️ У пользователя {label} уже открыт доступ в ЛС бота."
+
+
+def revoke_dm_access(
+    identifier: str = "",
+    user_id: Optional[int] = None,
+    username: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Revoke a user's DM (ЛС) access."""
+    data = _load_access_data()
+    dm_ids: List[int] = data.setdefault("dm_user_ids", [])
+    dm_unames: List[str] = data.setdefault("dm_usernames", [])
+
+    clean = _clean_identifier(identifier)
+    uid = user_id
+    uname = (username or "").lstrip("@").strip().lower()
+    if clean:
+        if clean.isdigit():
+            uid = uid or int(clean)
+        else:
+            uname = uname or clean.lower()
+
+    if not uid and not uname:
+        return False, "❌ Укажите @username, Telegram ID или ответьте на сообщение пользователя."
+
+    removed = False
+    if uname:
+        new_u = [u for u in dm_unames if u.lower() != uname]
+        if len(new_u) != len(dm_unames):
+            data["dm_usernames"] = new_u
+            removed = True
+        known = lookup_user_id(uname)
+        if known and known in dm_ids:
+            data["dm_user_ids"] = [x for x in dm_ids if x != known]
+            removed = True
+    if uid and int(uid) in data.get("dm_user_ids", []):
+        data["dm_user_ids"] = [x for x in data["dm_user_ids"] if x != int(uid)]
+        removed = True
+
+    label = f"@{uname}" if uname else f"ID <code>{uid}</code>"
+    if removed:
+        _save_access_data()
+        return True, f"🚫 У пользователя {label} <b>закрыт доступ в ЛС бота</b>."
+    return False, f"ℹ️ Пользователь {label} не найден в списке доступа в ЛС."
+
+
+def list_dm_users() -> Dict[str, List[Any]]:
+    """Return all users explicitly granted DM (ЛС) access."""
+    data = _load_access_data()
+    return {
+        "usernames": list(dict.fromkeys([u.lower() for u in data.get("dm_usernames", [])])),
+        "user_ids": list(dict.fromkeys([int(x) for x in data.get("dm_user_ids", []) if str(x).lstrip("-").isdigit()])),
+    }
 
 
 def lookup_user_id(identifier: str) -> Optional[int]:
@@ -849,14 +972,26 @@ class AccessControlMiddleware(BaseMiddleware):
         # Handle CallbackQuery
         if isinstance(event, CallbackQuery):
             user = event.from_user
-            chat_id = event.message.chat.id if event.message and event.message.chat else None
+            chat = event.message.chat if event.message and event.message.chat else None
+            chat_id = chat.id if chat else None
+            chat_type = chat.type if chat else None
             cb_data = event.data or ""
 
             # Always let request and approval buttons through
             if cb_data.startswith("req_access:") or cb_data.startswith("allow_user_btn:") or cb_data.startswith("deny_user_btn:"):
                 return await handler(event, data)
 
-            # If user is allowed individually OR whole group has /allow all
+            # Strict DM (ЛС) check for private chats
+            if chat_type == ChatType.PRIVATE:
+                if user and is_dm_allowed(user):
+                    return await handler(event, data)
+                await event.answer(
+                    "🔒 Доступ в ЛС бота закрыт! Используйте бота в группе или запросите доступ у @GermanUstinf.",
+                    show_alert=True
+                )
+                return None
+
+            # Group chats: allowed individually OR whole group has /allow all
             if (user and is_user_allowed(user)) or (chat_id and is_group_allowed(chat_id)):
                 if user and chat_id and is_group_allowed(chat_id):
                     auto_allow_group_member(user, chat_id)
@@ -882,16 +1017,17 @@ class AccessControlMiddleware(BaseMiddleware):
 
             # Check if current group chat has /allow all active
             chat_id = event.chat.id
-            if event.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP) and is_group_allowed(chat_id):
-                auto_allow_group_member(user, chat_id)
-                return await handler(event, data)
+            if event.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
+                if is_group_allowed(chat_id):
+                    auto_allow_group_member(user, chat_id)
+                    return await handler(event, data)
+                if is_user_allowed(user):
+                    return await handler(event, data)
 
-            # If user is individually authorized, proceed normally
-            if is_user_allowed(user):
-                return await handler(event, data)
-
-            # User is NOT authorized:
+            # Strict DM (ЛС) enforcement: ONLY admins or users explicitly granted via /addls
             if event.chat.type == ChatType.PRIVATE:
+                if is_dm_allowed(user):
+                    return await handler(event, data)
                 uid = user.id
                 u_tag = f"@{user.username}" if user.username else user.full_name
                 request_url = (
@@ -914,11 +1050,11 @@ class AccessControlMiddleware(BaseMiddleware):
                 ])
 
                 await event.reply(
-                    f"⛔ <b>Доступ в ЛС ограничен</b>\n\n"
-                    f"У вас пока нет разрешения на использование бота <b>Poco AI</b> вне группы (в личных сообщениях).\n\n"
+                    f"🔒 <b>Доступ в ЛС бота закрыт</b>\n\n"
+                    f"В личных сообщениях генерация и команды отключены для обычных пользователей.\n"
+                    f"Используйте бота в группе или запросите персональный доступ в ЛС у @GermanUstinf.\n\n"
                     f"👤 <b>Ваш профиль:</b> {u_tag}\n"
-                    f"🆔 <b>Ваш Telegram ID:</b> <code>{uid}</code>\n\n"
-                    f"Для получения доступа обратитесь к создателю @GermanUstinf или нажмите кнопку ниже:",
+                    f"🆔 <b>Ваш Telegram ID:</b> <code>{uid}</code>",
                     reply_markup=kb,
                     parse_mode="HTML"
                 )

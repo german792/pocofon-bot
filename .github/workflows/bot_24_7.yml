@@ -58,6 +58,8 @@ jobs:
           SEELE_API_KEY: ${{ secrets.SEELE_API_KEY }}
           SEELE_API_BASE: ${{ secrets.SEELE_API_BASE }}
           SEELE_WEB_AUTH_TOKEN: ${{ secrets.SEELE_WEB_AUTH_TOKEN }}
+          AR_EMAIL: ${{ secrets.AR_EMAIL }}
+          AR_PASSWORD: ${{ secrets.AR_PASSWORD }}
           YESAND_ACCESS_TOKEN: ${{ secrets.YESAND_ACCESS_TOKEN }}
           YESAND_REFRESH_TOKEN: ${{ secrets.YESAND_REFRESH_TOKEN }}
           YESAND_PROJECT_ID: ${{ secrets.YESAND_PROJECT_ID }}

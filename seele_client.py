@@ -297,32 +297,41 @@ class SeeleClient:
         if extra_headers:
             headers.update(extra_headers)
         url = f"{self.base_url}{path}"
-        async with sess.request(
-            method,
-            url,
-            json=json_body,
-            headers=headers,
-            timeout=aiohttp.ClientTimeout(total=timeout_sec),
-        ) as resp:
-            text = await resp.text()
-            data: Dict[str, Any] = {}
-            try:
-                parsed = json.loads(text)
-                if isinstance(parsed, dict):
-                    data = parsed
-            except Exception:
-                pass
+        last_err = ""
+        for attempt in range(1, 4):
+            async with sess.request(
+                method,
+                url,
+                json=json_body,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=timeout_sec),
+            ) as resp:
+                text = await resp.text()
+                data: Dict[str, Any] = {}
+                try:
+                    parsed = json.loads(text)
+                    if isinstance(parsed, dict):
+                        data = parsed
+                except Exception:
+                    pass
 
-            if resp.status >= 400 or data.get("ok") is False:
-                err_obj = data.get("error") if isinstance(data.get("error"), dict) else {}
-                code = str(err_obj.get("code") or "")
-                msg = str(err_obj.get("message") or text[:240] or f"HTTP {resp.status}")
-                if code == "SUBSCRIPTION_REQUIRED":
-                    raise RuntimeError("Эта модель требует активной подписки на ключе сервера.")
-                if code == "UPSTREAM_BUSINESS_ERROR" and "Model name is not allowed" in msg:
-                    raise RuntimeError("3D-сервер временно отклоняет задачи на тестовом окружении. Попробуйте позже.")
-                raise RuntimeError(f"Ошибка сервера генерации ({resp.status}): {msg}")
-            return data
+                if resp.status >= 400 or data.get("ok") is False:
+                    err_obj = data.get("error") if isinstance(data.get("error"), dict) else {}
+                    code = str(err_obj.get("code") or "")
+                    msg = str(err_obj.get("message") or text[:240] or f"HTTP {resp.status}")
+                    low_m = msg.lower()
+                    if (resp.status in (500, 502, 503, 504) or "service unavailable" in low_m or "upstream request failed" in low_m) and attempt < 3:
+                        logger.warning(f"[openapi] {method} {path} transient error ({resp.status}: {msg[:80]}), retry {attempt}/3...")
+                        last_err = msg
+                        await asyncio.sleep(2 * attempt)
+                        continue
+                    if code == "SUBSCRIPTION_REQUIRED":
+                        raise RuntimeError("Эта модель требует активной подписки на ключе сервера.")
+                    if code == "UPSTREAM_BUSINESS_ERROR" and "Model name is not allowed" in msg:
+                        raise RuntimeError("3D-сервер временно отклоняет задачи на тестовом окружении. Попробуйте позже.")
+                    raise RuntimeError(f"Ошибка сервера генерации ({resp.status}): {msg}")
+                return data
+        raise RuntimeError(f"Сервер генерации временно недоступен: {last_err}")
 
     async def upload_file(
         self,
@@ -397,6 +406,115 @@ class SeeleClient:
 
         raise RuntimeError("Не удалось загрузить файл-референс. Попробуйте повторить через несколько секунд.")
 
+    async def create_workspace_image_task(
+        self,
+        model_info: dict,
+        prompt: str,
+        ratio: str = "1:1",
+        resolution: str = "1K",
+        ref_images: Optional[List[bytes]] = None,
+        status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
+    ) -> str:
+        """Fallback/photo-ref image generation via a fresh workspace (supports photo references & bypasses 502)."""
+        if not self.web_auth_token:
+            raise RuntimeError("Сессия генерации изображений не настроена.")
+        sess = await self._get_session()
+        if status_cb:
+            await status_cb("Создаю новый воркспейс для генерации фото...")
+
+        canvas_id = ""
+        for attempt in range(1, 4):
+            async with sess.post(
+                f"{self.web_base_url}/api/v1/app/canvas/create",
+                headers=self._web_headers(),
+                json={"engineType": "unknown"},
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                raw_txt = await resp.text()
+                cres = json.loads(raw_txt) if raw_txt.strip().startswith("{") else {}
+                if resp.status in (500, 502, 503, 504) and attempt < 3:
+                    await asyncio.sleep(2 * attempt)
+                    continue
+                if resp.status >= 400 or cres.get("code") != 0:
+                    raise RuntimeError(f"Не удалось создать рабочее пространство для фото (HTTP {resp.status}).")
+                canvas_id = str((cres.get("data") or {}).get("id") or "")
+                break
+        if not canvas_id:
+            raise RuntimeError("Сервер не вернул ID рабочего пространства для фото.")
+
+        file_urls: List[str] = []
+        raw_imgs = [b for b in (ref_images or []) if b]
+        if raw_imgs:
+            if status_cb:
+                await status_cb(f"Загружаю референс-фото ({min(4, len(raw_imgs))})...")
+            for idx, img_b in enumerate(raw_imgs[:4]):
+                is_png = img_b[:8] == b"\x89PNG\r\n\x1a\n"
+                u = await self.upload_workspace_file(
+                    img_b,
+                    filename=f"ref_{idx+1}.{'png' if is_png else 'jpg'}",
+                    content_type="image/png" if is_png else "image/jpeg",
+                )
+                file_urls.append(u)
+
+        api_model = str(model_info.get("api_id") or "nanobanana_pro")
+        model_label = str(model_info.get("name") or api_model)
+        ref_note = "Use the attached reference image(s) directly in the image generation/editing tool." if file_urls else ""
+        agent_prompt = (
+            f"Generate an image immediately using model_choice `{api_model}` ({model_label}). "
+            f"Do NOT ask clarifying questions — invoke the image generation tool right away with:\n"
+            f"- model_choice: {api_model}\n"
+            f"- aspect_ratio: {ratio or '1:1'}\n"
+            f"- image_size: {resolution or '1K'}\n"
+            f"{ref_note}\n"
+            f"- prompt: {(prompt or '').strip()}"
+        )
+        if status_cb:
+            await status_cb(f"Генерирую фото ({model_label})...")
+
+        payload = {
+            "canvasId": canvas_id,
+            "session_canvas_id": canvas_id,
+            "platform": "pc",
+            "message": agent_prompt,
+            "fileUrlList": file_urls,
+            "select_obj_list": [],
+            "from_inspiration": False,
+            "engineType": "unknown",
+            "mode": "agent",
+            "selectModel": "Seele03-flash",
+            "select_model": "Seele03-flash",
+            "user_lang": "en-US",
+            "version": "2026-01-12",
+        }
+        turn_id = ""
+        for attempt in range(1, 4):
+            async with sess.post(
+                f"{self.web_base_url}/api/v1/app/canvas/sendMessage",
+                headers=self._web_headers(),
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=45),
+            ) as resp:
+                stxt = await resp.text()
+                sres = json.loads(stxt) if stxt.strip().startswith("{") else {}
+                if resp.status in (500, 502, 503, 504) and attempt < 3:
+                    await asyncio.sleep(2 * attempt)
+                    continue
+                if resp.status >= 400 or sres.get("code") != 0:
+                    raise RuntimeError(f"Ошибка запуска генерации фото (HTTP {resp.status}).")
+                turn_id = str((sres.get("data") or {}).get("turnId") or "")
+                break
+
+        self._task_meta[canvas_id] = {
+            "kind": "workspace",
+            "media": "image",
+            "turn_id": turn_id,
+            "duration": 5,
+            "cached": None,
+            "created_at": time.time(),
+            "idle_polls": 0,
+        }
+        return canvas_id
+
     async def create_image_task(
         self,
         model_info: dict,
@@ -406,9 +524,20 @@ class SeeleClient:
         ref_images: Optional[List[bytes]] = None,
         status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
+        raw_imgs = [b for b in (ref_images or []) if b]
+        # Photo-reference editing uses workspace (OpenAPI image_ids is broken on staging)
+        if raw_imgs and self.web_auth_token:
+            return await self.create_workspace_image_task(
+                model_info=model_info,
+                prompt=prompt,
+                ratio=ratio,
+                resolution=resolution,
+                ref_images=raw_imgs,
+                status_cb=status_cb,
+            )
+
         api_model = str(model_info.get("api_id") or "nanobanana")
         image_ids: List[str] = []
-        raw_imgs = [b for b in (ref_images or []) if b]
         max_refs = int(model_info.get("ref_limit") or 0)
         if raw_imgs and max_refs > 0:
             raw_imgs = raw_imgs[:min(16, max_refs)]
@@ -439,7 +568,6 @@ class SeeleClient:
             req_sz = str(resolution or "").strip()
             matched = next((s for s in allowed_sizes if s.lower() == req_sz.lower()), "")
             chosen_sz = matched or str(model_info.get("default_resolution") or allowed_sizes[0])
-            # Avoid 512px which upstream rejects on some NanoBanana builds
             if chosen_sz == "512" and "1K" in allowed_sizes:
                 chosen_sz = "1K"
             body["image_size"] = chosen_sz
@@ -450,13 +578,28 @@ class SeeleClient:
         if status_cb:
             await status_cb("Генерирую изображение на сервере...")
 
-        res = await self._request(
-            "POST",
-            "/v2/api/generations",
-            json_body=body,
-            extra_headers={"Idempotency-Key": str(uuid.uuid4())},
-            timeout_sec=150,
-        )
+        try:
+            res = await self._request(
+                "POST",
+                "/v2/api/generations",
+                json_body=body,
+                extra_headers={"Idempotency-Key": str(uuid.uuid4())},
+                timeout_sec=150,
+            )
+        except Exception as img_err:
+            # If OpenAPI returns 502/unavailable, automatically fall back to workspace image generation!
+            if self.web_auth_token and any(k in str(img_err).lower() for k in ("502", "503", "504", "unavailable", "upstream")):
+                logger.warning(f"[openapi] image {api_model} failed ({img_err}), falling back to workspace...")
+                return await self.create_workspace_image_task(
+                    model_info=model_info,
+                    prompt=prompt,
+                    ratio=ratio,
+                    resolution=resolution,
+                    ref_images=raw_imgs,
+                    status_cb=status_cb,
+                )
+            raise
+
         gdata = res.get("data") or {}
         gen_id = str(gdata.get("generation_id") or uuid.uuid4().hex)
         st = str(gdata.get("status") or "").lower()
@@ -470,10 +613,15 @@ class SeeleClient:
         elif st in ("failed", "billing_failed"):
             err = gdata.get("error") or {}
             msg = str(err.get("message") or err.get("code") or "Генерация изображения не удалась.")
-            if image_ids and ("check the information" in msg.lower() or err.get("code") == "IMAGE_GENERATION_FAILED"):
-                raise RuntimeError(
-                    "Редактирование фото по референсу временно недоступно на текущем сервере. "
-                    "Вы можете сгенерировать фото по тексту или оживить это фото во вкладке «Видео»."
+            if self.web_auth_token and ("upstream" in msg.lower() or "unavailable" in msg.lower() or err.get("code") == "IMAGE_GENERATION_FAILED"):
+                logger.warning(f"[openapi] image {api_model} status=failed ({msg}), falling back to workspace...")
+                return await self.create_workspace_image_task(
+                    model_info=model_info,
+                    prompt=prompt,
+                    ratio=ratio,
+                    resolution=resolution,
+                    ref_images=raw_imgs,
+                    status_cb=status_cb,
                 )
             raise RuntimeError(msg)
 
@@ -693,20 +841,35 @@ class SeeleClient:
                         assets = (adata.get("data") or {}).get("assets") or []
             except Exception:
                 assets = []
+            want_image = meta.get("media") == "image"
             for a in assets:
                 ext = a.get("ext") or {}
                 u = str(a.get("assetsUrl") or "")
                 cand_urls = [u] + [str(x) for x in (ext.get("urls") or []) if isinstance(x, str)]
                 for cu in cand_urls:
-                    if cu.startswith("http") and (".mp4" in cu.lower() or ext.get("type") == "videos" or ext.get("category") == "videos"):
-                        self._task_meta.pop(task_id, None)
-                        return {
-                            "status": "succeeded",
-                            "progress": 100,
-                            "video_url": cu,
-                            "videoUrl": cu,
-                            "url": cu,
-                        }
+                    if not cu.startswith("http"):
+                        continue
+                    cl = cu.lower()
+                    if want_image:
+                        if any(cl.split("?", 1)[0].endswith(e) for e in (".png", ".jpg", ".jpeg", ".webp")) or ext.get("type") in ("images", "image") or ext.get("category") in ("images", "image"):
+                            self._task_meta.pop(task_id, None)
+                            return {
+                                "status": "succeeded",
+                                "progress": 100,
+                                "image_url": cu,
+                                "imageUrl": cu,
+                                "url": cu,
+                            }
+                    else:
+                        if ".mp4" in cl or ext.get("type") == "videos" or ext.get("category") == "videos":
+                            self._task_meta.pop(task_id, None)
+                            return {
+                                "status": "succeeded",
+                                "progress": 100,
+                                "video_url": cu,
+                                "videoUrl": cu,
+                                "url": cu,
+                            }
 
             # 2. Check session generationStatus
             gen_st = 1

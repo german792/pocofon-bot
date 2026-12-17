@@ -81,6 +81,7 @@ from uvera_client import UveraClient
 from yesand_client import YesAndClient
 from seele_client import SeeleClient
 from rh_studio_client import RHStudioClient
+from alteredreality_client import AlteredRealityClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -2194,6 +2195,9 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
     elif len(first_tok.strip("'\"")) == 36 and first_tok.count("-") == 4:
         queue.seele_client.update_web_token(first_tok)
         label = "Workspace (authToken)"
+    elif "@" in first_tok and len(tokens) >= 2:
+        queue.ar_client.update_credentials(first_tok, tokens[1].strip())
+        label = "Project Provider (email + password)"
     elif "auth-token" in raw or first_tok.startswith("base64-"):
         queue.yesand_client.update_tokens(cookie=raw)
         label = "Studio (cookie)"
@@ -2262,6 +2266,9 @@ async def handle_admin_auth_command(message: Message, command: CommandObject):
             f"• <code>/addadmin @user</code> — выдать админку\n"
             f"• <code>/deladmin @user</code> — забрать админку\n"
             f"• <code>/admins</code> — список админов\n"
+            f"• <code>/addls @user</code> — открыть доступ в ЛС бота\n"
+            f"• <code>/dells @user</code> — закрыть доступ в ЛС бота\n"
+            f"• <code>/lslist</code> — список пользователей с доступом в ЛС\n"
             f"• <code>/token [токен]</code> — обновление токена сессии",
             parse_mode="HTML",
         )
@@ -2389,6 +2396,121 @@ async def handle_list_admins_command(message: Message):
         for uid in info["user_ids"]:
             lines.append(f"• <code>{uid}</code>")
     lines.append("\n<i>Выдать: <code>/addadmin @user</code> · Забрать: <code>/deladmin @user</code></i>")
+    await message.reply("\n".join(lines), parse_mode="HTML")
+
+
+@router.message(Command("addls", "allowls", "grantls", "выдатьлс", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_add_ls_command(message: Message, command: CommandObject):
+    """Admin command: grant a user access to write & generate in bot DM (ЛС)."""
+    user = message.from_user
+    if not user_access.is_admin(user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    arg = (command.args or "").strip()
+    target_user: Optional[User] = None
+    if not arg and message.reply_to_message:
+        if getattr(message.reply_to_message, "forward_from", None):
+            target_user = message.reply_to_message.forward_from
+        elif getattr(message.reply_to_message, "from_user", None):
+            target_user = message.reply_to_message.from_user
+        if target_user and target_user.is_bot:
+            await message.reply("⚠️ Нельзя выдать доступ боту. Ответьте на сообщение реального пользователя.")
+            return
+
+    if not arg and not target_user:
+        await message.reply(
+            "📩 <b>Как открыть пользователю доступ в ЛС бота:</b>\n"
+            "• <code>/addls @username</code> — по юзернейму\n"
+            "• <code>/addls 123456789</code> — по Telegram ID\n"
+            "• Ответьте <code>/addls</code> на сообщение пользователя\n\n"
+            "• <code>/dells @username</code> — закрыть доступ в ЛС\n"
+            "• <code>/lslist</code> — список пользователей с доступом в ЛС",
+            parse_mode="HTML",
+        )
+        return
+
+    added_by = f"@{user.username}" if (user and user.username) else (user.full_name if user else "admin")
+    target_uid = target_user.id if target_user else user_access.lookup_user_id(arg)
+    target_uname = target_user.username if target_user else None
+    ok, reply_msg = user_access.grant_dm_access(
+        identifier=arg,
+        user_id=target_uid,
+        username=target_uname,
+        added_by=added_by,
+    )
+    await message.reply(reply_msg, parse_mode="HTML")
+
+    if ok and target_uid and target_uid != user.id:
+        try:
+            await message.bot.send_message(
+                chat_id=target_uid,
+                text=(
+                    f"✅ <b>Администратор {added_by} открыл вам доступ в ЛС бота POCO AI!</b>\n\n"
+                    f"Теперь вы можете писать и генерировать видео/фото прямо здесь."
+                ),
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+
+
+@router.message(Command("dells", "unls", "revokels", "забратьлс", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_del_ls_command(message: Message, command: CommandObject):
+    """Admin command: revoke DM (ЛС) access from a user."""
+    user = message.from_user
+    if not user_access.is_admin(user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    arg = (command.args or "").strip()
+    target_user: Optional[User] = None
+    if not arg and message.reply_to_message:
+        if getattr(message.reply_to_message, "forward_from", None):
+            target_user = message.reply_to_message.forward_from
+        elif getattr(message.reply_to_message, "from_user", None):
+            target_user = message.reply_to_message.from_user
+
+    if not arg and not target_user:
+        await message.reply(
+            "ℹ️ Укажите пользователя:\n"
+            "• <code>/dells @username</code>\n"
+            "• <code>/dells 123456789</code>\n"
+            "• Или ответьте <code>/dells</code> на сообщение пользователя",
+            parse_mode="HTML",
+        )
+        return
+
+    target_uid = target_user.id if target_user else user_access.lookup_user_id(arg)
+    target_uname = target_user.username if target_user else None
+    _, reply_msg = user_access.revoke_dm_access(
+        identifier=arg,
+        user_id=target_uid,
+        username=target_uname,
+    )
+    await message.reply(reply_msg, parse_mode="HTML")
+
+
+@router.message(Command("lslist", "lsusers", "списоклс", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_list_ls_command(message: Message):
+    """Admin command: list all users who have DM (ЛС) access."""
+    if not user_access.is_admin(message.from_user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+
+    info = user_access.list_dm_users()
+    lines = ["📩 <b>Пользователи с доступом в ЛС бота:</b>\n"]
+    if info["usernames"]:
+        lines.append("<b>По username:</b>")
+        for u in info["usernames"]:
+            lines.append(f"• @{html.escape(str(u))}")
+    if info["user_ids"]:
+        lines.append("\n<b>По ID:</b>")
+        for uid in info["user_ids"]:
+            lines.append(f"• <code>{uid}</code>")
+    if not info["usernames"] and not info["user_ids"]:
+        lines.append("<i>Пока никому не выдан (доступ в ЛС только у админов).</i>")
+    lines.append("\n<i>Выдать: <code>/addls @user</code> · Забрать: <code>/dells @user</code></i>")
     await message.reply("\n".join(lines), parse_mode="HTML")
 
 
@@ -2652,7 +2774,7 @@ async def handle_allow_user_callback(call: CallbackQuery):
 
     uid = int(uid_str)
     admin_tag = f"@{admin.username}" if (admin and admin.username) else (admin.full_name or "admin")
-    user_access.allow_user(uid_str, added_by=admin_tag)
+    user_access.grant_dm_access(user_id=uid, added_by=admin_tag)
 
     try:
         await call.message.edit_text(
@@ -7030,6 +7152,7 @@ async def main():
     yesand_client = YesAndClient()
     seele_client = SeeleClient()
     rh_studio_client = RHStudioClient()
+    ar_client = AlteredRealityClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7040,6 +7163,7 @@ async def main():
         yesand_client=yesand_client,
         seele_client=seele_client,
         rh_studio_client=rh_studio_client,
+        ar_client=ar_client,
     )
 
     dp["queue"] = queue
