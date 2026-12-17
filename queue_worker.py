@@ -847,7 +847,7 @@ class GenerationQueue:
             logger.info(f"Saved raw video to {raw_file} ({len(video_bytes)} bytes)")
 
             # Strip source top-right TV badge on workspace-generated videos before applying our watermark
-            if backend == "seele_video" and (model_info.get("workspace_only") or int(job.duration or 0) > 15):
+            if backend == "seele_video" and not job.ref_video and (model_info.get("workspace_only") or int(job.duration or 0) > 15):
                 await self._update_status(
                     job,
                     self._format_progress_message(

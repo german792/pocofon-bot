@@ -670,8 +670,14 @@ class SeeleClient:
         status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
         # Route workspace-backed models (e.g. Seedance 2.5 up to 30s) to a fresh workspace per generation.
+        # NOTE: Workspace agent blocks multimodal_reference / video refs on seedance2_5_720p,
+        # whereas direct OpenAPI supports video_urls + image_urls (including 4-30s input videos).
         # If workspace temporarily returns 502/503 and duration <= 15s, seamlessly fall back to direct OpenAPI.
-        if (model_info.get("workspace_only") or int(duration or 5) > 15) and self.web_auth_token:
+        use_workspace = (model_info.get("workspace_only") or int(duration or 5) > 15) and bool(self.web_auth_token)
+        if ref_video or ref_video_url:
+            use_workspace = False
+
+        if use_workspace:
             try:
                 return await self.create_workspace_video_task(
                     model_info=model_info,
@@ -767,9 +773,12 @@ class SeeleClient:
             body["resolution"] = matched_r
 
         if frame_urls:
-            body["first_frame_url"] = frame_urls[0]
-            if len(frame_urls) >= 2 and gtype == "image_to_video_first_last_frame":
-                body["last_frame_url"] = frame_urls[1]
+            if gtype == "multimodal_reference":
+                body["image_urls"] = frame_urls
+            else:
+                body["first_frame_url"] = frame_urls[0]
+                if len(frame_urls) >= 2 and gtype == "image_to_video_first_last_frame":
+                    body["last_frame_url"] = frame_urls[1]
 
         if ref_video_url:
             if gtype == "video_edit":
