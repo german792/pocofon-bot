@@ -80,6 +80,7 @@ from trycena_client import TrycenaClient
 from uvera_client import UveraClient
 from yesand_client import YesAndClient
 from seele_client import SeeleClient
+from rh_studio_client import RHStudioClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -7028,6 +7029,7 @@ async def main():
     uvera_client = UveraClient()
     yesand_client = YesAndClient()
     seele_client = SeeleClient()
+    rh_studio_client = RHStudioClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7037,6 +7039,7 @@ async def main():
         uvera_client=uvera_client,
         yesand_client=yesand_client,
         seele_client=seele_client,
+        rh_studio_client=rh_studio_client,
     )
 
     dp["queue"] = queue

@@ -24,6 +24,7 @@ from trycena_client import TrycenaClient
 from uvera_client import UveraClient
 from yesand_client import YesAndClient, _normalize_video_sync
 from seele_client import SeeleClient
+from rh_studio_client import RHStudioClient
 from config import (
     MODELS,
     BASE_DIR,
@@ -220,6 +221,7 @@ class GenerationQueue:
         uvera_client: Optional[UveraClient] = None,
         yesand_client: Optional[YesAndClient] = None,
         seele_client: Optional[SeeleClient] = None,
+        rh_studio_client: Optional[RHStudioClient] = None,
     ):
         self.bot = bot
         self.loremotion_client = loremotion_client or LoreMotionClient()
@@ -229,6 +231,7 @@ class GenerationQueue:
         self.uvera_client = uvera_client or UveraClient()
         self.yesand_client = yesand_client or YesAndClient()
         self.seele_client = seele_client or SeeleClient()
+        self.rh_studio_client = rh_studio_client or RHStudioClient()
         self.api_client = api_client
         self.v2_client = v2_client
         self.grok_client = grok_client
@@ -389,6 +392,8 @@ class GenerationQueue:
                 self.queue.task_done()
 
     def _get_client_for_backend(self, backend: str):
+        if backend == "rh_studio":
+            return self.rh_studio_client
         if backend in ("seele_video", "seele_image", "seele_3d"):
             return self.seele_client
         if backend in ("yesand_video", "yesand_image"):
@@ -1002,7 +1007,36 @@ class GenerationQueue:
         all_refs = job.get_all_ref_images()
 
         try:
-            if backend == "seele_video":
+            if backend == "rh_studio":
+                prepared_refs = [
+                    image_utils.prepare_user_image(b, job.ratio or "9:16") for b in all_refs if b
+                ]
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _rh_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                ref_vid = job.ref_video
+                if ref_vid:
+                    await _rh_status("Подготавливаю видео-референс...")
+                    ref_vid = await asyncio.to_thread(_normalize_video_sync, ref_vid)
+
+                task_id = await self.rh_studio_client.create_video_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration > 0 else 6,
+                    ratio=job.ratio or "9:16",
+                    ref_images=prepared_refs,
+                    ref_video=ref_vid,
+                    audio_bytes=job.audio_bytes if model_info.get("audio_ref") else None,
+                    status_cb=_rh_status,
+                )
+
+            elif backend == "seele_video":
                 s_refs = list(all_refs)
                 if not s_refs and job.ref_video and not model_info.get("video_ref") and int(model_info.get("ref_limit") or 0) > 0:
                     v_frame = await extract_frame_from_video(job.ref_video)
