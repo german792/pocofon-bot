@@ -11,6 +11,7 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -20,6 +21,7 @@ import aiohttp
 logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://test-openapi.seeles.ai"
+DEFAULT_WEB_BASE_URL = "https://test.seeles.ai"
 
 
 def _gpt_aspect_ratio(ratio: str) -> str:
@@ -40,17 +42,202 @@ class SeeleClient:
         self,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
+        web_auth_token: Optional[str] = None,
+        web_base_url: Optional[str] = None,
     ):
         self.api_key: str = (api_key or os.getenv("SEELE_API_KEY") or "").strip()
         self.base_url: str = (base_url or os.getenv("SEELE_API_BASE") or DEFAULT_BASE_URL).rstrip("/")
+        self.web_auth_token: str = (web_auth_token or os.getenv("SEELE_WEB_AUTH_TOKEN") or "").strip()
+        self.web_base_url: str = (web_base_url or os.getenv("SEELE_WEB_BASE") or DEFAULT_WEB_BASE_URL).rstrip("/")
         self._session: Optional[aiohttp.ClientSession] = None
-        # task_id -> {kind: "gen"|"job", cached_result: dict|None, created_at: float}
+        # task_id -> {kind: "gen"|"job"|"workspace", cached_result: dict|None, created_at: float}
         self._task_meta: Dict[str, Dict[str, Any]] = {}
 
     def update_key(self, api_key: str, base_url: Optional[str] = None) -> None:
         self.api_key = (api_key or "").strip()
         if base_url:
             self.base_url = base_url.rstrip("/")
+
+    def update_web_token(self, token: str, web_base_url: Optional[str] = None) -> None:
+        self.web_auth_token = (token or "").strip().strip("'\"")
+        if web_base_url:
+            self.web_base_url = web_base_url.rstrip("/")
+
+    def _web_headers(self) -> Dict[str, str]:
+        return {
+            "x-auth": self.web_auth_token,
+            "x-client": "pc",
+            "x-channel": "pc",
+            "x-version": "0.0.0",
+            "x-tag": "",
+            "Accept-Language": "en-US",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "request_id": str(uuid.uuid4()),
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+            "Origin": self.web_base_url,
+            "Referer": f"{self.web_base_url}/",
+        }
+
+    async def upload_workspace_file(
+        self,
+        data: bytes,
+        filename: str = "ref.jpg",
+        content_type: str = "image/jpeg",
+    ) -> str:
+        """Upload a reference file to workspace storage and return its clean readUrl."""
+        if not self.web_auth_token:
+            raise RuntimeError("Токен воркспейса не настроен. Обратитесь к администратору.")
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "jpg"
+        safe_name = f"{uuid.uuid4().hex}.{ext}"
+        sess = await self._get_session()
+        async with sess.get(
+            f"{self.web_base_url}/api/v1/file/generateUploadUrl?fileName={safe_name}&extendedExpiry=false",
+            headers=self._web_headers(),
+            timeout=aiohttp.ClientTimeout(total=30),
+        ) as resp:
+            res = await resp.json()
+            if resp.status >= 400 or res.get("code") != 0:
+                raise RuntimeError("Не удалось получить ссылку для загрузки референса.")
+            udata = res.get("data") or {}
+            upload_url = str(udata.get("uploadUrl") or "")
+            read_url = str(udata.get("readUrl") or "")
+            if not upload_url or not read_url:
+                raise RuntimeError("Сервер не вернул ссылку загрузки референса.")
+        async with sess.put(
+            upload_url,
+            data=data,
+            headers={"Content-Type": content_type},
+            timeout=aiohttp.ClientTimeout(total=120),
+        ) as put_resp:
+            if put_resp.status not in (200, 201, 204):
+                raise RuntimeError(f"Ошибка загрузки референса (HTTP {put_resp.status}).")
+        return read_url.split("?", 1)[0]
+
+    async def create_workspace_video_task(
+        self,
+        model_info: dict,
+        prompt: str,
+        duration: int = 5,
+        resolution: str = "720p",
+        ratio: str = "9:16",
+        ref_images: Optional[List[bytes]] = None,
+        status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
+    ) -> str:
+        """Create a brand-new clean workspace for every generation and invoke the target model (e.g. Seedance 2.5 up to 30s)."""
+        if not self.web_auth_token:
+            raise RuntimeError("Токен сессии для 30-секундной генерации не настроен. Обновите через /token.")
+
+        sess = await self._get_session()
+        if status_cb:
+            await status_cb("Создаю новый воркспейс для генерации...")
+
+        # 1. Always create a brand new workspace
+        async with sess.post(
+            f"{self.web_base_url}/api/v1/app/canvas/create",
+            headers=self._web_headers(),
+            json={"engineType": "unknown"},
+            timeout=aiohttp.ClientTimeout(total=30),
+        ) as resp:
+            raw_txt = await resp.text()
+            try:
+                cres = json.loads(raw_txt)
+            except Exception:
+                cres = {}
+            if resp.status == 401 or cres.get("code") in (401, 1001, 1002):
+                raise RuntimeError("Сессия генерации истекла. Администратору нужно обновить токен через /token.")
+            if resp.status >= 400 or cres.get("code") != 0:
+                raise RuntimeError(f"Не удалось создать рабочее пространство (HTTP {resp.status}).")
+            canvas_id = str((cres.get("data") or {}).get("id") or "")
+            if not canvas_id:
+                raise RuntimeError("Сервер не вернул ID рабочего пространства.")
+
+        # 2. Upload reference images if provided
+        file_urls: List[str] = []
+        raw_imgs = [b for b in (ref_images or []) if b]
+        max_refs = int(model_info.get("ref_limit") or 2)
+        if raw_imgs and max_refs > 0:
+            raw_imgs = raw_imgs[:min(2, max_refs)]
+            if status_cb:
+                await status_cb(f"Загружаю фото-референс ({len(raw_imgs)})...")
+            for idx, img_b in enumerate(raw_imgs):
+                is_png = img_b[:8] == b"\x89PNG\r\n\x1a\n"
+                mime = "image/png" if is_png else "image/jpeg"
+                ext = "png" if is_png else "jpg"
+                url = await self.upload_workspace_file(img_b, filename=f"frame_{idx+1}.{ext}", content_type=mime)
+                file_urls.append(url)
+
+        dmin = int(model_info.get("duration_min") or 4)
+        dmax = int(model_info.get("duration_max") or 30)
+        dur = max(dmin, min(dmax, int(duration or 5)))
+
+        allowed_ratios = list(model_info.get("ratios") or ["9:16", "16:9", "1:1"])
+        req_ratio = "adaptive" if (str(ratio or "").lower() == "auto" and "adaptive" in allowed_ratios) else ratio
+        ar = req_ratio if req_ratio in allowed_ratios else str(model_info.get("default_ratio") or "9:16")
+
+        api_model = str(model_info.get("api_id") or "seedance2_5_720p")
+        model_label = str(model_info.get("name") or "Seedance 2.5")
+        if len(file_urls) >= 2:
+            gtype_hint = "image_to_video_first_last_frame (use the 1st attached image as first_frame and 2nd attached image as last_frame)"
+        elif len(file_urls) == 1:
+            gtype_hint = "image_to_video_first_frame (use the attached image as first_frame)"
+        else:
+            gtype_hint = "text_to_video"
+
+        agent_prompt = (
+            f"Generate a video directly using model_choice `{api_model}` ({model_label}). "
+            f"Do NOT ask any clarifying questions and do NOT explain — immediately execute the video generation tool with these exact parameters:\n"
+            f"- model_choice: {api_model}\n"
+            f"- generate_type: {gtype_hint}\n"
+            f"- duration: {dur} seconds\n"
+            f"- aspect_ratio: {ar}\n"
+            f"- resolution: {resolution or '720p'}\n"
+            f"- prompt: {(prompt or '').strip()}"
+        )
+
+        if status_cb:
+            await status_cb(f"Запускаю {model_label} ({dur} сек) в новом воркспейсе...")
+
+        payload = {
+            "canvasId": canvas_id,
+            "session_canvas_id": canvas_id,
+            "platform": "pc",
+            "message": agent_prompt,
+            "fileUrlList": file_urls,
+            "select_obj_list": [],
+            "from_inspiration": False,
+            "engineType": "unknown",
+            "mode": "agent",
+            "selectModel": "Seele03-flash",
+            "select_model": "Seele03-flash",
+            "user_lang": "en-US",
+            "version": "2026-01-12",
+        }
+        async with sess.post(
+            f"{self.web_base_url}/api/v1/app/canvas/sendMessage",
+            headers=self._web_headers(),
+            json=payload,
+            timeout=aiohttp.ClientTimeout(total=45),
+        ) as resp:
+            stxt = await resp.text()
+            try:
+                sres = json.loads(stxt)
+            except Exception:
+                sres = {}
+            if resp.status >= 400 or sres.get("code") != 0:
+                raise RuntimeError(f"Ошибка запуска генерации в воркспейсе (HTTP {resp.status}).")
+            turn_id = str((sres.get("data") or {}).get("turnId") or "")
+
+        self._task_meta[canvas_id] = {
+            "kind": "workspace",
+            "media": "video",
+            "turn_id": turn_id,
+            "duration": dur,
+            "cached": None,
+            "created_at": time.time(),
+            "idle_polls": 0,
+        }
+        return canvas_id
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -284,6 +471,18 @@ class SeeleClient:
         ref_mode: str = "ref",
         status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
+        # Route workspace-backed models (e.g. Seedance 2.5 up to 30s) to a fresh workspace per generation
+        if (model_info.get("workspace_only") or int(duration or 5) > 15) and self.web_auth_token:
+            return await self.create_workspace_video_task(
+                model_info=model_info,
+                prompt=prompt,
+                duration=duration,
+                resolution=resolution,
+                ratio=ratio,
+                ref_images=ref_images,
+                status_cb=status_cb,
+            )
+
         api_model = str(model_info.get("api_id") or "seedance2_fast_720p")
         gen_types = list(model_info.get("seele_generate_types") or ["text_to_video"])
 
@@ -444,6 +643,90 @@ class SeeleClient:
             return out
 
         elapsed = max(0.0, time.time() - float(meta.get("created_at") or time.time()))
+
+        if meta.get("kind") == "workspace":
+            sess = await self._get_session()
+            # 1. Check canvas assets for completed MP4
+            assets: List[Dict[str, Any]] = []
+            try:
+                async with sess.post(
+                    f"{self.web_base_url}/api/v1/app/canvas/assets/page",
+                    headers=self._web_headers(),
+                    json={"canvasId": task_id, "current": 1, "size": 50},
+                    timeout=aiohttp.ClientTimeout(total=25),
+                ) as resp:
+                    if resp.status == 200:
+                        adata = json.loads(await resp.text())
+                        assets = (adata.get("data") or {}).get("assets") or []
+            except Exception:
+                assets = []
+            for a in assets:
+                ext = a.get("ext") or {}
+                u = str(a.get("assetsUrl") or "")
+                cand_urls = [u] + [str(x) for x in (ext.get("urls") or []) if isinstance(x, str)]
+                for cu in cand_urls:
+                    if cu.startswith("http") and (".mp4" in cu.lower() or ext.get("type") == "videos" or ext.get("category") == "videos"):
+                        self._task_meta.pop(task_id, None)
+                        return {
+                            "status": "succeeded",
+                            "progress": 100,
+                            "video_url": cu,
+                            "videoUrl": cu,
+                            "url": cu,
+                        }
+
+            # 2. Check session generationStatus
+            gen_st = 1
+            try:
+                async with sess.get(
+                    f"{self.web_base_url}/api/v1/ugc/canvas/sessions/{task_id}",
+                    headers=self._web_headers(),
+                    timeout=aiohttp.ClientTimeout(total=20),
+                ) as sresp:
+                    sdata = await sresp.json()
+                    sessions = sdata.get("data") or []
+                    if sessions:
+                        gen_st = int(sessions[0].get("generationStatus") or 0)
+            except Exception:
+                pass
+
+            if gen_st == 0 and elapsed > 20:
+                # Double-check turn history for any MP4 link before declaring idle/failed
+                turn_id = meta.get("turn_id") or ""
+                if turn_id:
+                    try:
+                        async with sess.get(
+                            f"{self.web_base_url}/api/v1/app/canvas/conversation/turn/history?canvasId={task_id}&session_canvas_id={task_id}&turnId={turn_id}",
+                            headers=self._web_headers(),
+                            timeout=aiohttp.ClientTimeout(total=20),
+                        ) as tresp:
+                            ttxt = await tresp.text()
+                            m_mp4 = re.search(r"https://[^\s\"'\\]+\.mp4(?:\?[^\s\"'\\]+)?", ttxt)
+                            if m_mp4:
+                                cu = m_mp4.group(0)
+                                self._task_meta.pop(task_id, None)
+                                return {
+                                    "status": "succeeded",
+                                    "progress": 100,
+                                    "video_url": cu,
+                                    "videoUrl": cu,
+                                    "url": cu,
+                                }
+                    except Exception:
+                        pass
+                meta["idle_polls"] = int(meta.get("idle_polls") or 0) + 1
+                if meta["idle_polls"] >= 4:
+                    self._task_meta.pop(task_id, None)
+                    return {
+                        "status": "failed",
+                        "error": "Генерация видео в воркспейсе завершилась без результата. Попробуйте повторить или уточнить промпт.",
+                    }
+            else:
+                meta["idle_polls"] = 0
+
+            dur_est = max(90.0, float(meta.get("duration") or 15) * 9.0)
+            pct = min(95, 10 + int((elapsed / dur_est) * 84))
+            return {"status": "running", "progress": pct}
 
         if meta.get("kind") == "job":
             res = await self._request("GET", f"/v2/api/jobs/{task_id}", timeout_sec=30)

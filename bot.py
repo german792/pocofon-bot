@@ -2190,6 +2190,9 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
     if first_tok.startswith("c4a_sk_"):
         queue.seele_client.update_key(first_tok)
         label = "OpenAPI (key)"
+    elif len(first_tok.strip("'\"")) == 36 and first_tok.count("-") == 4:
+        queue.seele_client.update_web_token(first_tok)
+        label = "Workspace (authToken)"
     elif "auth-token" in raw or first_tok.startswith("base64-"):
         queue.yesand_client.update_tokens(cookie=raw)
         label = "Studio (cookie)"
