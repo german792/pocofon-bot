@@ -132,7 +132,8 @@
     "demid22331",
     "trashpvv",
     "bread_creator",
-    "pug0d"
+    "pug0d",
+    "gndooosh"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -220,7 +221,8 @@
     8961334800,
     8144849875,
     7699481303,
-    8061151879
+    8061151879,
+    6394551180
   ],
   "allowed_groups": {
     "-1004328649380": {
@@ -1209,6 +1211,14 @@
       "name": "Захар",
       "added_at": 1797517963.745658,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "gndooosh": {
+      "user_id": 6394551180,
+      "username": "Gndooosh",
+      "name": "Ракаю",
+      "added_at": 1797523991.1840012,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   }
