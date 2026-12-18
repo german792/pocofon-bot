@@ -133,7 +133,8 @@
     "bread_creator",
     "pug0d",
     "gndooosh",
-    "platon127"
+    "platon127",
+    "jooorb"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -224,7 +225,8 @@
     6394551180,
     6442425506,
     8512754514,
-    8563305869
+    8563305869,
+    8926423387
   ],
   "allowed_groups": {
     "-5444101670": {
@@ -1237,6 +1239,14 @@
       "name": "Zero",
       "added_at": 1797598755.7780626,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "jooorb": {
+      "user_id": 8926423387,
+      "username": "Jooorb",
+      "name": "Хелайз",
+      "added_at": 1797612977.1628194,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
