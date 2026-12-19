@@ -135,7 +135,8 @@
     "gndooosh",
     "platon127",
     "jooorb",
-    "yuer24"
+    "yuer24",
+    "mrminecraftking"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1255,6 +1256,14 @@
       "username": "Yuer24",
       "name": "Yurus",
       "added_at": 1797651562.3972604,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "mrminecraftking": {
+      "user_id": 8286111227,
+      "username": "MrMinecraftKing",
+      "name": "Rubinchik",
+      "added_at": 1797710401.8581495,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
