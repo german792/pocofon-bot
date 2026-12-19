@@ -134,7 +134,8 @@
     "pug0d",
     "gndooosh",
     "platon127",
-    "jooorb"
+    "jooorb",
+    "yuer24"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1247,6 +1248,14 @@
       "name": "Хелайз",
       "added_at": 1797612977.1628194,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "yuer24": {
+      "user_id": 8610821500,
+      "username": "Yuer24",
+      "name": "Yurus",
+      "added_at": 1797651562.3972604,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
