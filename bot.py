@@ -82,6 +82,7 @@ from yesand_client import YesAndClient
 from seele_client import SeeleClient
 from rh_studio_client import RHStudioClient
 from alteredreality_client import AlteredRealityClient
+from begin_client import BeginStudioClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -2195,9 +2196,13 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
     elif len(first_tok.strip("'\"")) == 36 and first_tok.count("-") == 4:
         queue.seele_client.update_web_token(first_tok)
         label = "Workspace (authToken)"
+    elif first_tok.lower() == "studio" and len(tokens) >= 3:
+        queue.begin_client.update_credentials(tokens[1].strip(), tokens[2].strip())
+        label = "Studio Pro (email + password)"
     elif "@" in first_tok and len(tokens) >= 2:
         queue.ar_client.update_credentials(first_tok, tokens[1].strip())
-        label = "Project Provider (email + password)"
+        queue.begin_client.update_credentials(first_tok, tokens[1].strip())
+        label = "Account (email + password)"
     elif "auth-token" in raw or first_tok.startswith("base64-"):
         queue.yesand_client.update_tokens(cookie=raw)
         label = "Studio (cookie)"
@@ -7153,6 +7158,7 @@ async def main():
     seele_client = SeeleClient()
     rh_studio_client = RHStudioClient()
     ar_client = AlteredRealityClient()
+    begin_client = BeginStudioClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7164,6 +7170,7 @@ async def main():
         seele_client=seele_client,
         rh_studio_client=rh_studio_client,
         ar_client=ar_client,
+        begin_client=begin_client,
     )
 
     dp["queue"] = queue

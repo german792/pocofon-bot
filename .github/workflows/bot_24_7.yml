@@ -60,6 +60,8 @@ jobs:
           SEELE_WEB_AUTH_TOKEN: ${{ secrets.SEELE_WEB_AUTH_TOKEN }}
           AR_EMAIL: ${{ secrets.AR_EMAIL }}
           AR_PASSWORD: ${{ secrets.AR_PASSWORD }}
+          BEGIN_EMAIL: ${{ secrets.BEGIN_EMAIL }}
+          BEGIN_PASSWORD: ${{ secrets.BEGIN_PASSWORD }}
           YESAND_ACCESS_TOKEN: ${{ secrets.YESAND_ACCESS_TOKEN }}
           YESAND_REFRESH_TOKEN: ${{ secrets.YESAND_REFRESH_TOKEN }}
           YESAND_PROJECT_ID: ${{ secrets.YESAND_PROJECT_ID }}
