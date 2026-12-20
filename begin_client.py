@@ -656,10 +656,18 @@ class BeginStudioClient:
             "progress": max(srv_prog, est),
         }
 
+    def get_full_url(self, url: str) -> str:
+        u = str(url or "").strip()
+        if not u:
+            return ""
+        if u.startswith("http://") or u.startswith("https://"):
+            return u
+        return f"{self.base_url}/{u.lstrip('/')}"
+
     async def download_video(self, url: str) -> bytes:
         connector = aiohttp.TCPConnector(ssl=_make_ssl_context())
         async with aiohttp.ClientSession(connector=connector) as s:
-            async with s.get(url, timeout=aiohttp.ClientTimeout(total=240)) as resp:
+            async with s.get(self.get_full_url(url), timeout=aiohttp.ClientTimeout(total=240)) as resp:
                 if resp.status != 200:
                     raise RuntimeError(f"Ошибка скачивания видео (HTTP {resp.status}).")
                 return await resp.read()
@@ -667,7 +675,13 @@ class BeginStudioClient:
     async def download_image(self, url: str) -> bytes:
         connector = aiohttp.TCPConnector(ssl=_make_ssl_context())
         async with aiohttp.ClientSession(connector=connector) as s:
-            async with s.get(url, timeout=aiohttp.ClientTimeout(total=120)) as resp:
+            async with s.get(self.get_full_url(url), timeout=aiohttp.ClientTimeout(total=120)) as resp:
                 if resp.status != 200:
                     raise RuntimeError(f"Ошибка скачивания изображения (HTTP {resp.status}).")
                 return await resp.read()
+
+    async def download_media(self, url: str) -> bytes:
+        return await self.download_video(url)
+
+    async def download_audio(self, url: str) -> bytes:
+        return await self.download_video(url)

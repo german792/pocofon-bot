@@ -2,6 +2,7 @@ import asyncio
 import html
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -388,9 +389,15 @@ class GenerationQueue:
                 await self._process_job(job)
             except Exception as e:
                 logger.error(f"Worker {worker_id} error processing job for user {job.user_id}: {e}", exc_info=True)
+                err_safe = re.sub(
+                    r"\b(BeginStudioClient|SeeleClient|AlteredRealityClient|RHStudioClient|YesAndClient|UveraClient|TrycenaClient|beginstudio|seeles|alteredreality|yesand|uvera)\b",
+                    "сервер",
+                    str(e),
+                    flags=re.IGNORECASE,
+                )
                 await self._update_status(
                     job,
-                    f"{ce('alert', '❌')} <b>Произошла ошибка при генерации:</b>\n{html.escape(str(e))}\nПопробуйте повторить запрос."
+                    f"{ce('alert', '❌')} <b>Произошла ошибка при генерации:</b>\n{html.escape(err_safe[:260])}\nПопробуйте повторить запрос."
                 )
             finally:
                 self._last_msg_text.pop(job.status_message_id, None)
