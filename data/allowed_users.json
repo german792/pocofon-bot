@@ -145,7 +145,8 @@
     "artema2k",
     "hikitik_kiki",
     "stnislav_v",
-    "ydkalarp"
+    "ydkalarp",
+    "pebzyn"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1349,6 +1350,14 @@
       "username": "YdkaLarp",
       "name": "Txt27474",
       "added_at": 1798293697.7658708,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "pebzyn": {
+      "user_id": 8548769968,
+      "username": "pebzyn",
+      "name": "Maksim",
+      "added_at": 1798309368.1923077,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
