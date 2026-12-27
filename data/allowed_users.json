@@ -147,7 +147,8 @@
     "stnislav_v",
     "ydkalarp",
     "pebzyn",
-    "vexkir"
+    "vexkir",
+    "boap2"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -244,7 +245,8 @@
     8384671591,
     8649101493,
     7414503346,
-    9037419060
+    9037419060,
+    8835537835
   ],
   "allowed_groups": {
     "-5444101670": {
@@ -1368,6 +1370,14 @@
       "username": "vexkir",
       "name": "Burmalda.LoveMellstudio",
       "added_at": 1798372384.3409848,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "boap2": {
+      "user_id": 8835537835,
+      "username": "BoaP2",
+      "name": "Boa",
+      "added_at": 1798392556.6683424,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
