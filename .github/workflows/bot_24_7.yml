@@ -62,6 +62,8 @@ jobs:
           AR_PASSWORD: ${{ secrets.AR_PASSWORD }}
           BEGIN_EMAIL: ${{ secrets.BEGIN_EMAIL }}
           BEGIN_PASSWORD: ${{ secrets.BEGIN_PASSWORD }}
+          NEREO_EMAIL: ${{ secrets.NEREO_EMAIL }}
+          NEREO_PASSWORD: ${{ secrets.NEREO_PASSWORD }}
           YESAND_ACCESS_TOKEN: ${{ secrets.YESAND_ACCESS_TOKEN }}
           YESAND_REFRESH_TOKEN: ${{ secrets.YESAND_REFRESH_TOKEN }}
           YESAND_PROJECT_ID: ${{ secrets.YESAND_PROJECT_ID }}
