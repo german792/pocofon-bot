@@ -146,7 +146,8 @@
     "hikitik_kiki",
     "stnislav_v",
     "ydkalarp",
-    "pebzyn"
+    "pebzyn",
+    "vexkir"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -242,7 +243,8 @@
     1893508237,
     8384671591,
     8649101493,
-    7414503346
+    7414503346,
+    9037419060
   ],
   "allowed_groups": {
     "-5444101670": {
@@ -1359,6 +1361,14 @@
       "name": "Maksim",
       "added_at": 1798309368.1923077,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "vexkir": {
+      "user_id": 9037419060,
+      "username": "vexkir",
+      "name": "Burmalda.LoveMellstudio",
+      "added_at": 1798372384.3409848,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
