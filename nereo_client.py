@@ -172,30 +172,73 @@ class NereoClient:
             if not self.email or not self.password:
                 raise RuntimeError("Учётные данные сервера генерации не настроены.")
             sess = await self._get_session()
-            async with sess.get(f"{self.base_url}/api/auth/csrf", timeout=aiohttp.ClientTimeout(total=20)) as r:
-                cdata = await r.json()
-                csrf = str(cdata.get("csrfToken") or "")
-                if not csrf:
-                    raise RuntimeError("Не удалось получить CSRF-токен авторизации.")
-            async with sess.post(
-                f"{self.base_url}/api/auth/callback/email",
-                data={
-                    "email": self.email,
-                    "password": self.password,
-                    "csrfToken": csrf,
-                    "callbackUrl": f"{self.base_url}/ru",
-                    "json": "true",
-                },
-                headers={"Origin": self.base_url, "Referer": f"{self.base_url}/ru"},
-                timeout=aiohttp.ClientTimeout(total=25),
-            ) as r:
-                await r.read()
-            async with sess.get(f"{self.base_url}/api/auth/session", timeout=aiohttp.ClientTimeout(total=20)) as sr:
-                sdata = await sr.json()
-                if not (isinstance(sdata, dict) and (sdata.get("user") or {}).get("uuid")):
-                    raise RuntimeError("Не удалось авторизоваться на сервере генерации.")
-                self._logged_in = True
-                logger.info("[nereo] authenticated successfully")
+            last_err = ""
+            for attempt in range(1, 6):
+                try:
+                    async with sess.get(f"{self.base_url}/api/auth/csrf", timeout=aiohttp.ClientTimeout(total=25)) as r:
+                        txt = await r.text()
+                        if r.status in (500, 502, 503, 504):
+                            last_err = f"HTTP {r.status}"
+                            logger.warning(f"[nereo] /api/auth/csrf HTTP {r.status} (attempt {attempt}/5), retrying...")
+                            await asyncio.sleep(2 * attempt)
+                            continue
+                        try:
+                            cdata = json.loads(txt)
+                        except Exception:
+                            last_err = f"non-JSON csrf (HTTP {r.status})"
+                            logger.warning(f"[nereo] /api/auth/csrf non-JSON (HTTP {r.status}, attempt {attempt}/5), retrying...")
+                            await asyncio.sleep(2 * attempt)
+                            continue
+                        csrf = str((cdata or {}).get("csrfToken") or "")
+                        if not csrf:
+                            last_err = "empty csrfToken"
+                            await asyncio.sleep(2 * attempt)
+                            continue
+
+                    async with sess.post(
+                        f"{self.base_url}/api/auth/callback/email",
+                        data={
+                            "email": self.email,
+                            "password": self.password,
+                            "csrfToken": csrf,
+                            "callbackUrl": f"{self.base_url}/ru",
+                            "json": "true",
+                        },
+                        headers={"Origin": self.base_url, "Referer": f"{self.base_url}/ru"},
+                        timeout=aiohttp.ClientTimeout(total=25),
+                    ) as r:
+                        await r.read()
+                        if r.status in (500, 502, 503, 504):
+                            last_err = f"login HTTP {r.status}"
+                            logger.warning(f"[nereo] login callback HTTP {r.status} (attempt {attempt}/5), retrying...")
+                            await asyncio.sleep(2 * attempt)
+                            continue
+
+                    async with sess.get(f"{self.base_url}/api/auth/session", timeout=aiohttp.ClientTimeout(total=25)) as sr:
+                        stxt = await sr.text()
+                        if sr.status in (500, 502, 503, 504):
+                            last_err = f"session HTTP {sr.status}"
+                            logger.warning(f"[nereo] /api/auth/session HTTP {sr.status} (attempt {attempt}/5), retrying...")
+                            await asyncio.sleep(2 * attempt)
+                            continue
+                        try:
+                            sdata = json.loads(stxt)
+                        except Exception:
+                            last_err = f"non-JSON session (HTTP {sr.status})"
+                            await asyncio.sleep(2 * attempt)
+                            continue
+                        if isinstance(sdata, dict) and (sdata.get("user") or {}).get("uuid"):
+                            self._logged_in = True
+                            logger.info("[nereo] authenticated successfully")
+                            return
+                        last_err = "session user missing"
+                        await asyncio.sleep(2 * attempt)
+                except (aiohttp.ClientError, asyncio.TimeoutError) as net_err:
+                    last_err = str(net_err)
+                    logger.warning(f"[nereo] login network error (attempt {attempt}/5): {net_err}")
+                    await asyncio.sleep(2 * attempt)
+            logger.error(f"[nereo] login failed after 5 attempts: {last_err}")
+            raise RuntimeError("Сервер генерации временно перегружен (502). Повторите запрос через 10 секунд.")
 
     async def _api_json(
         self,
@@ -206,7 +249,8 @@ class NereoClient:
     ) -> Dict[str, Any]:
         await self._ensure_login()
         sess = await self._get_session()
-        for attempt in range(1, 4):
+        last_status = 0
+        for attempt in range(1, 6):
             kwargs: Dict[str, Any] = {
                 "headers": {
                     "Accept": "application/json",
@@ -218,32 +262,44 @@ class NereoClient:
             if payload is not None:
                 kwargs["json"] = payload
                 kwargs["headers"]["Content-Type"] = "application/json"
-            async with sess.request(method, f"{self.base_url}{path}", **kwargs) as resp:
-                txt = await resp.text()
-                if resp.status == 401 and attempt < 3:
-                    await self._ensure_login(force=True)
-                    continue
-                if resp.status in (500, 502, 503, 504) and attempt < 3:
+            try:
+                async with sess.request(method, f"{self.base_url}{path}", **kwargs) as resp:
+                    last_status = resp.status
+                    txt = await resp.text()
+                    if resp.status == 401 and attempt < 5:
+                        await self._ensure_login(force=True)
+                        continue
+                    if resp.status in (429, 500, 502, 503, 504) and attempt < 5:
+                        logger.warning(f"[nereo] {method} {path} HTTP {resp.status} (attempt {attempt}/5), retrying...")
+                        await asyncio.sleep(2 * attempt)
+                        continue
+                    try:
+                        data = json.loads(txt)
+                    except Exception:
+                        if attempt < 5:
+                            logger.warning(f"[nereo] {method} {path} non-JSON (HTTP {resp.status}, attempt {attempt}/5), retrying...")
+                            await asyncio.sleep(2 * attempt)
+                            if resp.status in (302, 307, 401, 403):
+                                await self._ensure_login(force=True)
+                            continue
+                        raise RuntimeError(f"Сервер генерации временно перегружен (HTTP {resp.status}). Попробуйте ещё раз.")
+                    if not isinstance(data, dict):
+                        raise RuntimeError("Некорректный формат ответа сервера.")
+                    code = data.get("code")
+                    if code == 401 or (code != 0 and "not authenticated" in str(data.get("message") or "").lower()):
+                        if attempt < 5:
+                            await self._ensure_login(force=True)
+                            continue
+                    if resp.status >= 400 or (code is not None and code != 0):
+                        raise RuntimeError(_sanitize_error(str(data.get("message") or data.get("error") or f"HTTP {resp.status}")))
+                    return data
+            except (aiohttp.ClientError, asyncio.TimeoutError) as net_err:
+                logger.warning(f"[nereo] {method} {path} network error (attempt {attempt}/5): {net_err}")
+                if attempt < 5:
                     await asyncio.sleep(2 * attempt)
                     continue
-                try:
-                    data = json.loads(txt)
-                except Exception:
-                    if attempt < 3:
-                        await self._ensure_login(force=True)
-                        continue
-                    raise RuntimeError(f"Сервер вернул некорректный ответ (HTTP {resp.status}).")
-                if not isinstance(data, dict):
-                    raise RuntimeError("Некорректный формат ответа сервера.")
-                code = data.get("code")
-                if code == 401 or (code != 0 and "not authenticated" in str(data.get("message") or "").lower()):
-                    if attempt < 3:
-                        await self._ensure_login(force=True)
-                        continue
-                if resp.status >= 400 or (code is not None and code != 0):
-                    raise RuntimeError(_sanitize_error(str(data.get("message") or data.get("error") or f"HTTP {resp.status}")))
-                return data
-        raise RuntimeError("Сервер генерации временно недоступен. Попробуйте повторить.")
+                raise RuntimeError("Сервер генерации временно недоступен. Попробуйте повторить через пару секунд.")
+        raise RuntimeError(f"Сервер генерации временно перегружен (HTTP {last_status or 502}). Попробуйте повторить.")
 
     async def upload_media(
         self,
