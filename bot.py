@@ -3333,6 +3333,7 @@ async def launch_draft_generation_now(
         ref_video=draft.get("ref_video"),
         watermark_id=wm_id,
         show_watermark_username=show_wm_user,
+        is_admin=is_adm_owner,
     )
     await queue.add_job(job)
     return True
@@ -7026,6 +7027,7 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
             if val:
                 music_specs[spec_name] = val
 
+    is_adm_caller = bool(user_access.is_admin(call.from_user))
     job = GenerationJob(
         user_id=call.from_user.id,
         chat_id=call.message.chat.id,
@@ -7052,63 +7054,20 @@ async def on_start_generate(call: CallbackQuery, queue: GenerationQueue):
         watermark_id=draft.get("watermark_id") or watermark_utils.get_user_watermark_id(
             call.from_user.id,
             username=getattr(call.from_user, "username", None),
-            is_admin=user_access.is_admin(call.from_user),
+            is_admin=is_adm_caller,
         ),
         show_watermark_username=is_draft_watermark_username_on(draft, call.from_user.id),
+        is_admin=is_adm_caller,
     )
 
-    await queue.add_job(job)
-    cost = calculate_credit_cost(model_key, duration, resolution, generate_audio=audio)
-    chips = []
-    if menu_mode == "image":
-        chips.append(f"{resolution} · {ratio}")
-    elif menu_mode == "3d":
-        chips.append(f"{ce('cube', '🧊')} 3D")
-    elif menu_mode == "motion":
-        chips.append(f"{ce('dance', '🕺')} {resolution}")
-    elif menu_mode == "voice":
-        if model_info.get("provider") == "elevenlabs":
-            voice_obj = next((v for v in VOICES if v["id"] == job.voice_id), VOICES[0])
-            chips.append(f"{voice_obj['emoji']} {voice_obj['name']}")
-        else:
-            chips.append("TTS")
-    elif menu_mode == "music":
-        chips.append(f"{duration} сек")
-        chips.append("SFX" if model_info.get("audio_type") == "sfx" else "Музыка")
+    was_full = queue.get_active_regular_count() >= queue.max_concurrent_jobs
+    queue_pos = await queue.add_job(job)
+    if queue_pos > 0:
+        await call.answer(f"⏳ Вы в очереди: позиция #{queue_pos}")
+    elif is_adm_caller and was_full:
+        await call.answer("👑 Запущено без очереди!")
     else:
-        dur_label = "Авто" if duration == -1 else f"{duration} сек"
-        parts = [dur_label]
-        if resolution:
-            parts.append(resolution)
-        if ratio:
-            parts.append(ratio)
-        chips.append(" · ".join(parts))
-    if ref_images:
-        chips.append(f"{ce('pin', '📎')} {len(ref_images)}")
-    if used_cameos:
-        chips.append(f"{ce('cosmos', '🎭')} " + " ".join(f"@{h}" for h in used_cameos[:3]))
-    if job.ref_video:
-        chips.append(f"{ce('console', '🎞')} видео-реф")
-    if menu_mode not in ("voice", "music", "3d"):
-        wm_info = watermark_utils.get_watermark_info(job.watermark_id, user_id=call.from_user.id)
-        wm_chip = f"{wm_info['short']} + @username" if job.show_watermark_username else wm_info["short"]
-        chips.append(f"{ce('gem', '💧')} {wm_chip}")
-    if cost > 0:
-        chips.append(f"{ce('card', '💳')} ~{cost} кр.")
-    if quota_info and not quota_info.get("unlimited") and not user_access.is_admin(call.from_user):
-        chips.append(f"{ce('console', '📊')} осталось {quota_info['remaining']}/{quota_info['limit']}")
-    quote = f"\n<blockquote expandable>{html.escape(prompt[:500])}</blockquote>" if prompt else ""
-
-    try:
-        await call.message.edit_text(
-            f"{ce('rocket', '🚀')} <b>Генерация запущена</b>\n"
-            f"<b>{html.escape(model_info['name'])}</b>  ·  " + "  ·  ".join(chips) +
-            f"{quote}",
-            parse_mode="HTML"
-        )
-    except Exception:
-        pass
-    await call.answer()
+        await call.answer("🚀 Генерация запущена!")
 
 
 # --- Main Service Runner ---

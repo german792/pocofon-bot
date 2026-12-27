@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 import html
 import json
 import logging
@@ -199,6 +200,7 @@ class GenerationJob:
     motion_orient: str = "image"
     watermark_id: str = ""
     show_watermark_username: Optional[bool] = None
+    is_admin: bool = False
     job_id: str = field(default_factory=lambda: f"tg_{uuid.uuid4().hex[:12]}")
 
     def get_all_ref_images(self) -> List[bytes]:
@@ -252,21 +254,32 @@ class GenerationQueue:
         self.qwen_client = qwen_client
         self.davinci_client = davinci_client or self.loremotion_client
         self.queue: asyncio.Queue[GenerationJob] = asyncio.Queue()
+        self.waiting_queue: deque[GenerationJob] = deque()
         self.worker_tasks: List[asyncio.Task] = []
         self.is_running = False
-        self.active_count: int = 0
+        self.active_regular_count: int = 0
+        self.active_regular_users: set[int] = set()
+        self.active_admin_count: int = 0
         self.max_concurrent_jobs = MAX_CONCURRENT_JOBS
+        self._dispatch_lock = asyncio.Lock()
         self._last_msg_text: dict[int, str] = {}
 
+    @property
+    def active_count(self) -> int:
+        return self.active_regular_count + self.active_admin_count
+
     def start(self):
-        """Initialize runner (no queue: tasks launch immediately)."""
+        """Initialize queue runner (max concurrent regular slots + admin priority bypass)."""
         if not self.is_running:
             self.is_running = True
-            logger.info("GenerationQueue started in direct mode (no queue).")
+            logger.info(
+                f"GenerationQueue started (max_concurrent_jobs={self.max_concurrent_jobs}, admin bypass enabled)."
+            )
 
     async def stop(self):
-        """Stop all active tasks cleanly."""
+        """Stop all active tasks and clear pending queue cleanly."""
         self.is_running = False
+        self.waiting_queue.clear()
         for t in list(self.worker_tasks):
             t.cancel()
         for t in list(self.worker_tasks):
@@ -275,20 +288,129 @@ class GenerationQueue:
             except asyncio.CancelledError:
                 pass
         self.worker_tasks.clear()
+        self.active_regular_count = 0
+        self.active_regular_users.clear()
+        self.active_admin_count = 0
 
     def get_queue_size(self) -> int:
-        """Returns number of currently running jobs."""
-        return self.active_count
+        """Returns number of jobs currently waiting in queue."""
+        return len(self.waiting_queue)
 
-    async def add_job(self, job: GenerationJob) -> int:
-        """Launch generation task immediately without queuing."""
-        self.active_count += 1
-        task = asyncio.create_task(self._run_direct(job))
+    def get_active_regular_count(self) -> int:
+        return self.active_regular_count
+
+    def _spawn_job_task(self, job: GenerationJob, is_admin_bypass: bool) -> None:
+        task = asyncio.create_task(self._run_job(job, is_admin_bypass=is_admin_bypass))
         self.worker_tasks.append(task)
         task.add_done_callback(lambda t: self.worker_tasks.remove(t) if t in self.worker_tasks else None)
-        return self.active_count
 
-    async def _run_direct(self, job: GenerationJob):
+    async def add_job(self, job: GenerationJob) -> int:
+        """Schedule job: admins run immediately without queue; regular users share max_concurrent_jobs slots.
+        Returns 0 if started immediately, or 1-based queue position if waiting."""
+        queue_pos = 0
+        async with self._dispatch_lock:
+            if job.is_admin:
+                self.active_admin_count += 1
+                self._spawn_job_task(job, is_admin_bypass=True)
+                logger.info(
+                    f"[queue] admin user={job.user_id} started immediately (bypass, active_regular={self.active_regular_count}/{self.max_concurrent_jobs}, waiting={len(self.waiting_queue)})"
+                )
+            elif (
+                self.active_regular_count < self.max_concurrent_jobs
+                and job.user_id not in self.active_regular_users
+            ):
+                self.active_regular_count += 1
+                self.active_regular_users.add(job.user_id)
+                self._spawn_job_task(job, is_admin_bypass=False)
+                logger.info(
+                    f"[queue] user={job.user_id} started immediately (slot {self.active_regular_count}/{self.max_concurrent_jobs})"
+                )
+            else:
+                self.waiting_queue.append(job)
+                queue_pos = len(self.waiting_queue)
+                logger.info(
+                    f"[queue] user={job.user_id} queued at pos #{queue_pos} (active_regular={self.active_regular_count}/{self.max_concurrent_jobs})"
+                )
+
+        if queue_pos > 0:
+            await self._update_status(job, self.format_waiting_message(job, queue_pos))
+        return queue_pos
+
+    async def _dispatch_next(self) -> None:
+        """Start queued regular jobs while free slots remain (max 1 active per regular user, max_concurrent_jobs total)."""
+        to_refresh: List[tuple[int, GenerationJob]] = []
+        async with self._dispatch_lock:
+            while self.active_regular_count < self.max_concurrent_jobs and self.waiting_queue:
+                picked_idx = -1
+                for idx, cand in enumerate(self.waiting_queue):
+                    if cand.user_id not in self.active_regular_users:
+                        picked_idx = idx
+                        break
+                if picked_idx < 0:
+                    break
+                next_job = self.waiting_queue[picked_idx]
+                del self.waiting_queue[picked_idx]
+                self.active_regular_count += 1
+                self.active_regular_users.add(next_job.user_id)
+                self._spawn_job_task(next_job, is_admin_bypass=False)
+                logger.info(
+                    f"[queue] dispatched waiting user={next_job.user_id} (slot {self.active_regular_count}/{self.max_concurrent_jobs}, remaining_waiting={len(self.waiting_queue)})"
+                )
+            for idx, waiting_job in enumerate(self.waiting_queue):
+                to_refresh.append((idx + 1, waiting_job))
+
+        if to_refresh:
+            for pos, waiting_job in to_refresh:
+                asyncio.create_task(
+                    self._update_status(waiting_job, self.format_waiting_message(waiting_job, pos))
+                )
+
+    def format_waiting_message(self, job: GenerationJob, position: int) -> str:
+        """Render clean status card while a job waits in the FIFO queue."""
+        model_info = MODELS.get(job.model_key, MODELS[DEFAULT_MODEL])
+        model_name = html.escape(str(model_info["name"]))
+        backend = model_info["backend"]
+        dur_label = "Авто" if job.duration == -1 else f"{job.duration} сек"
+        ref_count = len(job.get_all_ref_images())
+        user_line = f"{ce('astro', '👤')} {job.user_name}\n" if job.user_name else ""
+
+        chips = []
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image"):
+            res_part = f"{job.resolution} · " if job.resolution and model_info.get("resolutions") else ""
+            chips.append(f"{res_part}{job.ratio}")
+        elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music"):
+            chips.append("Музыка")
+        else:
+            parts = [dur_label]
+            if job.resolution and model_info.get("resolutions"):
+                parts.append(job.resolution)
+            if job.ratio and model_info.get("ratios"):
+                parts.append(job.ratio)
+            chips.append(" · ".join(parts))
+        if ref_count > 0:
+            chips.append(f"{ce('pin', '📎')} {ref_count}")
+        if job.ref_video:
+            chips.append(f"{ce('console', '🎞')} видео-реф")
+        chips_line = "  ·  ".join(chips)
+        same_user_busy = (
+            job.user_id in self.active_regular_users
+            and self.active_regular_count < self.max_concurrent_jobs
+        )
+        wait_note = (
+            "Ваша предыдущая генерация ещё выполняется · эта задача стартует автоматически сразу после неё."
+            if same_user_busy
+            else f"Занято слотов: {min(self.max_concurrent_jobs, self.active_regular_count)}/{self.max_concurrent_jobs} · генерация начнётся автоматически, как только освободится место."
+        )
+
+        return (
+            f"⏳ <b>Вы в очереди: позиция #{position}</b>\n"
+            f"{user_line}\n"
+            f"{_quote(job.prompt)}\n"
+            f"<b>{model_name}</b>  ·  {chips_line}\n\n"
+            f"<i>{wait_note}</i>"
+        )
+
+    async def _run_job(self, job: GenerationJob, is_admin_bypass: bool = False):
         try:
             await self._process_job(job)
         except Exception as e:
@@ -307,7 +429,14 @@ class GenerationQueue:
             )
         finally:
             self._last_msg_text.pop(job.status_message_id, None)
-            self.active_count = max(0, self.active_count - 1)
+            if is_admin_bypass:
+                async with self._dispatch_lock:
+                    self.active_admin_count = max(0, self.active_admin_count - 1)
+            else:
+                async with self._dispatch_lock:
+                    self.active_regular_users.discard(job.user_id)
+                    self.active_regular_count = max(0, self.active_regular_count - 1)
+                await self._dispatch_next()
 
     async def _update_status(self, job: GenerationJob, text: str):
         """Safely edit status message in Telegram, skipping identical text."""
@@ -392,30 +521,6 @@ class GenerationQueue:
             f"{chips_line}"
         )
 
-    async def _worker_loop(self, worker_id: int = 1):
-        """Concurrent processing loop for worker task."""
-        while self.is_running:
-            job = await self.queue.get()
-            self.active_count += 1
-            try:
-                await self._process_job(job)
-            except Exception as e:
-                logger.error(f"Worker {worker_id} error processing job for user {job.user_id}: {e}", exc_info=True)
-                err_safe = re.sub(
-                    r"\b(SevenArtClient|NereoClient|BeginStudioClient|SeeleClient|AlteredRealityClient|RHStudioClient|YesAndClient|UveraClient|TrycenaClient|7art|genescape|nereo|beginstudio|seeles|alteredreality|yesand|uvera)\b",
-                    "сервер",
-                    str(e),
-                    flags=re.IGNORECASE,
-                )
-                await self._update_status(
-                    job,
-                    f"{ce('alert', '❌')} <b>Произошла ошибка при генерации:</b>\n{html.escape(err_safe[:260])}\nПопробуйте повторить запрос."
-                )
-            finally:
-                self._last_msg_text.pop(job.status_message_id, None)
-                self.active_count = max(0, self.active_count - 1)
-                self.queue.task_done()
-
     def _get_client_for_backend(self, backend: str):
         if backend in ("sevenart_video", "sevenart_image", "sevenart_music"):
             return self.sevenart_client
@@ -459,9 +564,14 @@ class GenerationQueue:
         dur_label = "Авто" if job.duration == -1 else f"{job.duration} сек"
         ref_count = len(job.get_all_ref_images())
 
+        init_stage = (
+            "👑 Без очереди · Отправка задачи на сервер..."
+            if (job.is_admin and self.active_regular_count >= self.max_concurrent_jobs)
+            else "Отправка задачи на сервер..."
+        )
         await self._update_status(
             job,
-            self._format_progress_message(job, pct=2, elapsed=0, stage="Отправка задачи на сервер...")
+            self._format_progress_message(job, pct=2, elapsed=0, stage=init_stage)
         )
 
         history_manager.log_task_start(
