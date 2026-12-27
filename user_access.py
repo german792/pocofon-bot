@@ -521,6 +521,29 @@ def revoke_dm_access(
     return False, f"ℹ️ Пользователь {label} не найден в списке доступа в ЛС."
 
 
+def revoke_all_dm_access() -> Tuple[int, str]:
+    """Revoke DM (ЛС) access from ALL non-admin users at once."""
+    data = _load_access_data()
+    old_unames = list(dict.fromkeys([str(u).lstrip("@").strip().lower() for u in data.get("dm_usernames", []) if str(u).strip()]))
+    old_ids = list(dict.fromkeys([int(x) for x in data.get("dm_user_ids", []) if str(x).lstrip("-").isdigit()]))
+    removed_count = max(len(old_unames), len(old_ids))
+
+    data["dm_usernames"] = []
+    data["dm_user_ids"] = []
+    _save_access_data()
+
+    if removed_count > 0:
+        return removed_count, (
+            f"🚫 <b>Доступ в ЛС бота закрыт у всех пользователей!</b>\n"
+            f"Удалено из списка ЛС: <b>{removed_count}</b> чел.\n\n"
+            f"<i>Теперь писать и генерировать в ЛС бота могут только администраторы.</i>"
+        )
+    return 0, (
+        "🚫 <b>Список доступа в ЛС уже пуст.</b>\n"
+        "<i>Доступ в ЛС бота закрыт для всех, кроме администраторов.</i>"
+    )
+
+
 def list_dm_users() -> Dict[str, List[Any]]:
     """Return all users explicitly granted DM (ЛС) access."""
     data = _load_access_data()

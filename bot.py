@@ -2244,6 +2244,7 @@ async def handle_admin_auth_command(message: Message, command: CommandObject):
             f"• <code>/admins</code> — список админов\n"
             f"• <code>/addls @user</code> — открыть доступ в ЛС бота\n"
             f"• <code>/dells @user</code> — закрыть доступ в ЛС бота\n"
+            f"• <code>/dellsall</code> — закрыть доступ в ЛС у всех\n"
             f"• <code>/lslist</code> — список пользователей с доступом в ЛС\n"
             f"• <code>/token [токен]</code> — обновление токена сессии",
             parse_mode="HTML",
@@ -2401,6 +2402,7 @@ async def handle_add_ls_command(message: Message, command: CommandObject):
             "• <code>/addls 123456789</code> — по Telegram ID\n"
             "• Ответьте <code>/addls</code> на сообщение пользователя\n\n"
             "• <code>/dells @username</code> — закрыть доступ в ЛС\n"
+            "• <code>/dellsall</code> — закрыть доступ в ЛС у всех\n"
             "• <code>/lslist</code> — список пользователей с доступом в ЛС",
             parse_mode="HTML",
         )
@@ -2440,6 +2442,11 @@ async def handle_del_ls_command(message: Message, command: CommandObject):
         return
 
     arg = (command.args or "").strip()
+    if arg.lower() in ("all", "все", "всем", "всех", "*"):
+        _, reply_msg = user_access.revoke_all_dm_access()
+        await message.reply(reply_msg, parse_mode="HTML")
+        return
+
     target_user: Optional[User] = None
     if not arg and message.reply_to_message:
         if getattr(message.reply_to_message, "forward_from", None):
@@ -2452,7 +2459,8 @@ async def handle_del_ls_command(message: Message, command: CommandObject):
             "ℹ️ Укажите пользователя:\n"
             "• <code>/dells @username</code>\n"
             "• <code>/dells 123456789</code>\n"
-            "• Или ответьте <code>/dells</code> на сообщение пользователя",
+            "• Или ответьте <code>/dells</code> на сообщение пользователя\n"
+            "• <code>/dellsall</code> — закрыть доступ в ЛС сразу у всех",
             parse_mode="HTML",
         )
         return
@@ -2464,6 +2472,16 @@ async def handle_del_ls_command(message: Message, command: CommandObject):
         user_id=target_uid,
         username=target_uname,
     )
+    await message.reply(reply_msg, parse_mode="HTML")
+
+
+@router.message(Command("dellsall", "clearls", "revokelsall", "забратьлсвсем", "очиститьлс", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
+async def handle_del_all_ls_command(message: Message):
+    """Admin command: revoke DM (ЛС) access from ALL non-admin users at once."""
+    if not user_access.is_admin(message.from_user):
+        await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
+        return
+    _, reply_msg = user_access.revoke_all_dm_access()
     await message.reply(reply_msg, parse_mode="HTML")
 
 
@@ -2486,7 +2504,7 @@ async def handle_list_ls_command(message: Message):
             lines.append(f"• <code>{uid}</code>")
     if not info["usernames"] and not info["user_ids"]:
         lines.append("<i>Пока никому не выдан (доступ в ЛС только у админов).</i>")
-    lines.append("\n<i>Выдать: <code>/addls @user</code> · Забрать: <code>/dells @user</code></i>")
+    lines.append("\n<i>Выдать: <code>/addls @user</code> · Забрать: <code>/dells @user</code> · У всех: <code>/dellsall</code></i>")
     await message.reply("\n".join(lines), parse_mode="HTML")
 
 
