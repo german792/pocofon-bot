@@ -148,7 +148,8 @@
     "ydkalarp",
     "pebzyn",
     "vexkir",
-    "boap2"
+    "boap2",
+    "/dellsall"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -273,8 +274,8 @@
       "user_id": 7148172629,
       "username": "",
       "name": "User 7148172629",
-      "added_at": 1797588124.8101194,
-      "added_by": "group_admin_-1003964049478",
+      "added_at": 1798407325.8476477,
+      "added_by": "group_admin_-1004328649380",
       "role": "user"
     },
     "germanustinf": {
@@ -1161,8 +1162,8 @@
       "user_id": 8056255352,
       "username": "",
       "name": "User 8056255352",
-      "added_at": 1797588124.812578,
-      "added_by": "group_admin_-1003964049478",
+      "added_at": 1798407325.842228,
+      "added_by": "group_admin_-1004328649380",
       "role": "user"
     },
     "urawim": {
@@ -1379,6 +1380,22 @@
       "name": "Boa",
       "added_at": 1798392556.6683424,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "7602226202": {
+      "user_id": 7602226202,
+      "username": "",
+      "name": "User 7602226202",
+      "added_at": 1798407325.8497741,
+      "added_by": "group_admin_-1004328649380",
+      "role": "user"
+    },
+    "/dellsall": {
+      "user_id": null,
+      "username": "/dellsall",
+      "name": "@/dellsall",
+      "added_at": 1798407333.2207425,
+      "added_by": "@GermanUstinf",
       "role": "user"
     }
   },
