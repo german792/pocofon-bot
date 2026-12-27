@@ -84,6 +84,7 @@ from rh_studio_client import RHStudioClient
 from alteredreality_client import AlteredRealityClient
 from begin_client import BeginStudioClient
 from nereo_client import NereoClient
+from sevenart_client import SevenArtClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -2163,10 +2164,12 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
         queue.seele_client.update_web_token(first_tok)
         label = "Workspace (authToken)"
     elif first_tok.lower() == "studio" and len(tokens) >= 3:
+        queue.sevenart_client.update_credentials(tokens[1].strip(), tokens[2].strip())
         queue.nereo_client.update_credentials(tokens[1].strip(), tokens[2].strip())
         queue.begin_client.update_credentials(tokens[1].strip(), tokens[2].strip())
         label = "Studio (email + password)"
     elif "@" in first_tok and len(tokens) >= 2:
+        queue.sevenart_client.update_credentials(first_tok, tokens[1].strip())
         queue.nereo_client.update_credentials(first_tok, tokens[1].strip())
         queue.ar_client.update_credentials(first_tok, tokens[1].strip())
         queue.begin_client.update_credentials(first_tok, tokens[1].strip())
@@ -7128,6 +7131,7 @@ async def main():
     ar_client = AlteredRealityClient()
     begin_client = BeginStudioClient()
     nereo_client = NereoClient()
+    sevenart_client = SevenArtClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7141,6 +7145,7 @@ async def main():
         ar_client=ar_client,
         begin_client=begin_client,
         nereo_client=nereo_client,
+        sevenart_client=sevenart_client,
     )
 
     dp["queue"] = queue
