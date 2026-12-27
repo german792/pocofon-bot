@@ -322,76 +322,43 @@ def render_watermark_menu(
     user: Any = None,
     from_draft: bool = False,
 ) -> Tuple[str, InlineKeyboardMarkup]:
-    """Render the interactive watermark selection menu."""
+    """Render watermark settings (only POCO AI watermark; admins/allowed users can toggle off)."""
     is_adm = bool(user and user_access.is_admin(user))
     uname = getattr(user, "username", None) if user else None
     can_no_wm = watermark_utils.can_user_disable_watermark(user_id=user_id, username=uname, is_admin=is_adm)
     cur_id = watermark_utils.get_user_watermark_id(user_id, username=uname, is_admin=is_adm)
-    def_id = watermark_utils.get_default_watermark_id()
     cur_info = watermark_utils.get_watermark_info(cur_id, user_id=user_id, username=uname, is_admin=is_adm)
-    presets = watermark_utils.list_available_watermarks()
     draft = user_drafts.get(user_id)
     badge_on = is_draft_watermark_username_on(draft, user_id)
-    badge_status = "Включен (крупно под ватермаркой)" if badge_on else "Выключен"
+    badge_status = "Включен" if badge_on else "Выключен"
 
     lines = [
-        f"{ce('gem', '💧')} <b>Выбор ватермарки на видео и фото</b>\n",
-        f"{ce('check', '✅')} <b>Сейчас выбрана:</b> {html.escape(cur_info['label'])}",
-        f"<i>{html.escape(cur_info.get('desc', ''))}</i>",
-        f"{ce('astro', '🏷')} <b>Ваш Telegram @username:</b> {badge_status}\n",
-        "Выберите нужный водяной знак ниже — он сразу применится ко всем вашим новым генерациям:",
+        f"{ce('gem', '💧')} <b>Ватермарка POCO AI</b>\n",
+        f"{ce('check', '✅')} <b>Текущий режим:</b> {html.escape(cur_info['label'])}",
+        f"{ce('astro', '🏷')} <b>Ваш Telegram @username:</b> {badge_status}",
     ]
     rows: List[List[InlineKeyboardButton]] = []
     if can_no_wm:
         is_none_on = cur_id == watermark_utils.NO_WATERMARK_ID
+        is_poco_on = not is_none_on
         rows.append([
+            cbtn(
+                watermark_utils.WATERMARK_PRESETS["poco"]["label"],
+                callback_data=f"wm_set:poco:{user_id}",
+                icon_key="check" if is_poco_on else None,
+                fallback_emoji="✅" if is_poco_on else "",
+                style="success" if is_poco_on else None,
+            ),
             cbtn(
                 watermark_utils.NO_WATERMARK_PRESET["label"],
                 callback_data=f"wm_set:{watermark_utils.NO_WATERMARK_ID}:{user_id}",
                 icon_key="check" if is_none_on else "ban",
                 fallback_emoji="✅" if is_none_on else "🚫",
                 style="success" if is_none_on else None,
-            )
+            ),
         ])
-    if presets:
-        first_p = presets[0]
-        is_first_on = first_p["id"] == cur_id
-        rows.append([
-            cbtn(
-                first_p["label"],
-                callback_data=f"wm_set:{first_p['id']}:{user_id}",
-                icon_key="check" if is_first_on else None,
-                fallback_emoji="✅" if is_first_on else "",
-                style="success" if is_first_on else None,
-            )
-        ])
-        other_presets = presets[1:]
-        for i in range(0, len(other_presets), 2):
-            row_pair = []
-            for p in other_presets[i:i + 2]:
-                is_on = p["id"] == cur_id
-                row_pair.append(
-                    cbtn(
-                        p["label"],
-                        callback_data=f"wm_set:{p['id']}:{user_id}",
-                        icon_key="check" if is_on else None,
-                        fallback_emoji="✅" if is_on else "",
-                        style="success" if is_on else None,
-                    )
-                )
-            rows.append(row_pair)
 
     rows.append([watermark_username_button(user_id, draft=draft, wide=True)])
-    rows.append([cbtn("Превью всех ватермарок", callback_data=f"wm_preview:{user_id}", icon_key="spark", fallback_emoji="👁", style="primary")])
-    if is_adm and cur_id != def_id and cur_id != watermark_utils.NO_WATERMARK_ID:
-        rows.append([
-            cbtn(
-                f"Сделать «{cur_info['short']}» общей по умолчанию",
-                callback_data=f"wm_global:{cur_id}:{user_id}",
-                icon_key="globe",
-                fallback_emoji="🌐",
-            )
-        ])
     if from_draft:
         rows.append([cbtn("Назад в меню", callback_data=f"wm_back:{user_id}", icon_key="back", fallback_emoji="⬅️")])
     else:
@@ -734,7 +701,7 @@ def build_motion_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inli
         )
     rows.append(orient_row)
     rows.append([cameo_picker_button(draft, owner_id)])
-    rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
+    rows.append([watermark_username_button(owner_id, draft, wide=True)])
     ready = bool(draft.get("motion_image")) and bool(draft.get("ref_video"))
     rows.append([cbtn("Запустить", callback_data=f"gen:{owner_id}", icon_key="rocket", fallback_emoji="🕺", style="success" if ready else None)])
     rows.append([cbtn("Отмена", callback_data=f"can:{owner_id}", icon_key="ban", fallback_emoji="❌", style="danger")])
@@ -956,9 +923,8 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
         else:
             rows.append([vid_btn, aud_btn])
 
-        # Watermark + Cancel row
+        # Cancel row
         rows.append([
-            watermark_picker_button(owner_id),
             cbtn("Отмена", callback_data=f"can:{owner_id}", icon_key="ban", fallback_emoji="❌", style="danger"),
         ])
         return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -1060,7 +1026,7 @@ def build_video_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
         cbtn(f"Модель: {minfo.get('short', cur_model)}", callback_data=f"wstep:model:{owner_id}", icon_key="replay", fallback_emoji="🔄"),
         cbtn(f"Длительность: {dur}с", callback_data=f"wstep:duration:{owner_id}", icon_key="load_hourglass", fallback_emoji="⏱"),
     ])
-    rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
+    rows.append([watermark_username_button(owner_id, draft, wide=True)])
 
     # If user attached a reference video but selected a model without working video_ref, offer 1-click switch
     if draft.get("ref_video") and cur_model not in VIDEO_REF_MODEL_KEYS and DEFAULT_VIDEO_REF_MODEL in MODELS:
@@ -1154,7 +1120,7 @@ def build_image_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
         btn_kwargs = {"style": "primary"} if is_active else {}
         ratio_buttons.append(InlineKeyboardButton(text=lbl, callback_data=f"sia:{rat}:{owner_id}", **btn_kwargs))
     rows.append(ratio_buttons)
-    rows.append([watermark_picker_button(owner_id), watermark_username_button(owner_id, draft)])
+    rows.append([watermark_username_button(owner_id, draft, wide=True)])
 
     # If user attached a reference video but selected a model without working video_ref, offer 1-click switch
     if draft.get("ref_video") and cur_model not in VIDEO_REF_MODEL_KEYS and DEFAULT_VIDEO_REF_MODEL in MODELS:
@@ -1939,7 +1905,6 @@ async def handle_start_and_help(message: Message, state: FSMContext):
         start_row1,
         [
             cbtn("Камео (@персонажи)", callback_data=f"cameo_menu:{uid}", icon_key="cosmos", fallback_emoji="🎭"),
-            cbtn("Ватермарка", callback_data=f"wm_menu:{uid}", icon_key="gem", fallback_emoji="💧"),
         ],
     ])
 
@@ -1954,7 +1919,7 @@ async def handle_start_and_help(message: Message, state: FSMContext):
         f"Видео, фото, голос (ElevenLabs V3) и музыка (Lyria 3 Pro) {ce('shot', '⚡')}\n\n"
         f"{how} {ce('down', '👇')}\n\n"
         f"<blockquote>{ce('pin', '📎')} Фото с подписью станет референсом · {ce('cosmos', '🎭')} Камео: /cameo\n"
-        f"{ce('voice', '🎙')} /voice · {ce('mega', '🎵')} /music · {ce('gem', '💧')} /watermark · {ce('card', '💳')} /balance · {ce('grid', '🔲')} /grid</blockquote>"
+        f"{ce('mega', '🎵')} /music · {ce('card', '💳')} /balance · {ce('grid', '🔲')} /grid</blockquote>"
     )
     if in_group:
         await message.reply(text, reply_markup=start_kb, parse_mode="HTML")
