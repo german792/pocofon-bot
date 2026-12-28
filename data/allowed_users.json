@@ -149,7 +149,8 @@
     "pebzyn",
     "vexkir",
     "boap2",
-    "/dellsall"
+    "/dellsall",
+    "joegoldberg222"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -1396,6 +1397,14 @@
       "name": "@/dellsall",
       "added_at": 1798407333.2207425,
       "added_by": "@GermanUstinf",
+      "role": "user"
+    },
+    "joegoldberg222": {
+      "user_id": 5982306869,
+      "username": "joegoldberg222",
+      "name": "дорртдл ня",
+      "added_at": 1798449727.6550937,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
