@@ -152,7 +152,8 @@
     "/dellsall",
     "joegoldberg222",
     "zelenka6769",
-    "timur74773"
+    "timur74773",
+    "mobcr1337"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -252,7 +253,8 @@
     9037419060,
     8835537835,
     8536873594,
-    8094256949
+    8094256949,
+    8474430392
   ],
   "allowed_groups": {
     "-5444101670": {
@@ -1424,6 +1426,14 @@
       "username": "Timur74773",
       "name": "Котость Ёлка",
       "added_at": 1798450433.0381553,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "mobcr1337": {
+      "user_id": 8474430392,
+      "username": "Mobcr1337",
+      "name": "Мопсяра|AI",
+      "added_at": 1798451268.0191925,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
