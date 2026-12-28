@@ -3,14 +3,36 @@ from typing import Optional, Tuple
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageFont
 
 
-def prepare_user_image(image_bytes: bytes, target_ratio: str = "16:9") -> bytes:
+def prepare_user_image(image_bytes: bytes, target_ratio: str = "16:9", max_side_limit: int = 1600) -> bytes:
     """
     Prepare user-provided reference image WITHOUT cropping any part of it.
-    Preserves the exact original aspect ratio of the reference image, composites
-    transparent PNGs onto a clean white background, and ensures dimensions are within [320, 4096].
+    Preserves the exact original aspect ratio, composites transparent PNGs onto white,
+    and optimizes resolution/size (<=1600px, JPEG Q=86) for fast multi-ref uploads.
     """
     img = Image.open(io.BytesIO(image_bytes))
-    img = ImageOps.exif_transpose(img)
+    orig_fmt = (img.format or "").upper()
+    exif_orient = 1
+    try:
+        exif = img.getexif()
+        if exif:
+            exif_orient = int(exif.get(274, 1) or 1)
+    except Exception:
+        exif_orient = 1
+
+    w, h = img.size
+    # Zero-copy fast path: already clean RGB JPEG within optimal bounds & size
+    if (
+        orig_fmt == "JPEG"
+        and img.mode == "RGB"
+        and exif_orient == 1
+        and min(w, h) >= 320
+        and max(w, h) <= max_side_limit
+        and len(image_bytes) <= 450_000
+    ):
+        return image_bytes
+
+    if exif_orient != 1:
+        img = ImageOps.exif_transpose(img)
 
     # Composite transparent PNGs onto a white background instead of turning alpha black
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
@@ -30,16 +52,16 @@ def prepare_user_image(image_bytes: bytes, target_ratio: str = "16:9") -> bytes:
         h = int(round(h * scale))
         img = img.resize((w, h), Image.Resampling.LANCZOS)
 
-    # Ensure maximum dimension <= 4096px while keeping exact aspect ratio
+    # Cap maximum dimension for crisp, fast-uploading references
     max_side = max(w, h)
-    if max_side > 4096:
-        scale = 4096.0 / max_side
+    if max_side > max_side_limit:
+        scale = float(max_side_limit) / max_side
         w = int(round(w * scale))
         h = int(round(h * scale))
         img = img.resize((w, h), Image.Resampling.LANCZOS)
 
     out_buf = io.BytesIO()
-    img.save(out_buf, format="JPEG", quality=95)
+    img.save(out_buf, format="JPEG", quality=86, optimize=True)
     return out_buf.getvalue()
 
 

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -220,18 +221,21 @@ class SevenArtClient:
         self.email = (email or os.getenv("SEVENART_EMAIL") or "").strip()
         self.password = (password or os.getenv("SEVENART_PASSWORD") or "").strip()
         self._session: Optional[aiohttp.ClientSession] = None
+        self._upload_session: Optional[aiohttp.ClientSession] = None
         self._logged_in: bool = False
         self._login_lock = asyncio.Lock()
         self._task_meta: Dict[str, Dict[str, Any]] = {}
+        self._upload_cache: Dict[str, str] = {}
 
     def update_credentials(self, email: str, password: str) -> None:
         self.email = (email or "").strip()
         self.password = (password or "").strip()
         self._logged_in = False
+        self._upload_cache.clear()
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
-            connector = aiohttp.TCPConnector(ssl=_make_ssl_context())
+            connector = aiohttp.TCPConnector(limit=24, ssl=_make_ssl_context())
             self._session = aiohttp.ClientSession(
                 connector=connector,
                 timeout=aiohttp.ClientTimeout(total=180, connect=20),
@@ -242,10 +246,23 @@ class SevenArtClient:
             self._logged_in = False
         return self._session
 
+    async def _get_upload_session(self) -> aiohttp.ClientSession:
+        """Persistent keep-alive session (no cookies) for fast parallel S3 uploads and CDN downloads."""
+        if self._upload_session is None or self._upload_session.closed:
+            connector = aiohttp.TCPConnector(limit=24, ssl=_make_ssl_context())
+            self._upload_session = aiohttp.ClientSession(
+                connector=connector,
+                timeout=aiohttp.ClientTimeout(total=180, connect=20),
+            )
+        return self._upload_session
+
     async def close(self) -> None:
         if self._session and not self._session.closed:
             await self._session.close()
             self._session = None
+        if self._upload_session and not self._upload_session.closed:
+            await self._upload_session.close()
+            self._upload_session = None
         self._logged_in = False
 
     async def _ensure_login(self, force: bool = False) -> None:
@@ -377,13 +394,19 @@ class SevenArtClient:
         filename: str,
         content_type: str,
     ) -> str:
-        """Upload image, video, or audio via S3 presigned POST (up to 1 GB) with /api/upload-stream fallback."""
+        """Upload image, video, or audio via keep-alive S3 presigned POST with SHA-256 deduplication cache."""
+        cache_key = f"{content_type}:{hashlib.sha256(data).hexdigest()}"
+        cached = self._upload_cache.get(cache_key)
+        if cached:
+            return cached
+
+        final_uploaded: str = ""
         try:
             presign = await self._api_json(
                 "POST",
                 "/api/upload/presign",
                 {"contentType": content_type, "fileName": filename},
-                timeout_sec=45,
+                timeout_sec=35,
             )
             s3_url = str(presign.get("url") or "")
             fields = presign.get("fields") or {}
@@ -393,34 +416,77 @@ class SevenArtClient:
                 for k, v in fields.items():
                     fd.add_field(str(k), str(v))
                 fd.add_field("file", data, filename=filename, content_type=content_type)
-                connector = aiohttp.TCPConnector(ssl=_make_ssl_context())
-                async with aiohttp.ClientSession(connector=connector) as up_sess:
-                    async with up_sess.post(s3_url, data=fd, timeout=aiohttp.ClientTimeout(total=180)) as ur:
-                        if ur.status in (200, 201, 204):
-                            return final_url
+                up_sess = await self._get_upload_session()
+                async with up_sess.post(s3_url, data=fd, timeout=aiohttp.ClientTimeout(total=120)) as ur:
+                    if ur.status in (200, 201, 204):
+                        final_uploaded = final_url
+                    else:
                         logger.warning(f"[studio] S3 presign upload HTTP {ur.status}, trying fallback...")
         except Exception as e:
             logger.warning(f"[studio] presign upload failed ({e}), trying stream fallback...")
 
-        # Fallback: /api/upload-stream (up to 15 MB)
+        if not final_uploaded:
+            # Fallback: /api/upload-stream (up to 15 MB)
+            await self._ensure_login()
+            sess = await self._get_session()
+            fd = aiohttp.FormData()
+            fd.add_field("file", data, filename=filename, content_type=content_type)
+            async with sess.post(
+                f"{self.base_url}/api/upload-stream",
+                data=fd,
+                headers={"Origin": self.base_url, "Referer": f"{self.base_url}/app/video"},
+                timeout=aiohttp.ClientTimeout(total=120),
+            ) as resp:
+                txt = await resp.text()
+                try:
+                    j = json.loads(txt)
+                except Exception:
+                    raise RuntimeError(f"Ошибка загрузки файла-референса (HTTP {resp.status}).")
+                if resp.status >= 400 or not j.get("url"):
+                    raise RuntimeError(_sanitize_error(str(j.get("error") or f"HTTP {resp.status}")))
+                final_uploaded = str(j["url"])
+
+        if len(self._upload_cache) >= 300:
+            self._upload_cache.pop(next(iter(self._upload_cache)))
+        self._upload_cache[cache_key] = final_uploaded
+        return final_uploaded
+
+    async def upload_images_parallel(
+        self,
+        images: List[bytes],
+        status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
+        max_concurrency: int = 8,
+    ) -> List[str]:
+        """Upload multiple reference images concurrently while preserving exact order and reporting live progress."""
+        total = len(images)
+        if total == 0:
+            return []
         await self._ensure_login()
-        sess = await self._get_session()
-        fd = aiohttp.FormData()
-        fd.add_field("file", data, filename=filename, content_type=content_type)
-        async with sess.post(
-            f"{self.base_url}/api/upload-stream",
-            data=fd,
-            headers={"Origin": self.base_url, "Referer": f"{self.base_url}/app/video"},
-            timeout=aiohttp.ClientTimeout(total=120),
-        ) as resp:
-            txt = await resp.text()
-            try:
-                j = json.loads(txt)
-            except Exception:
-                raise RuntimeError(f"Ошибка загрузки файла-референса (HTTP {resp.status}).")
-            if resp.status >= 400 or not j.get("url"):
-                raise RuntimeError(_sanitize_error(str(j.get("error") or f"HTTP {resp.status}")))
-            return str(j["url"])
+
+        if status_cb:
+            await status_cb(f"Загружаю фото-референсы (0/{total})..." if total > 1 else "Загружаю фото-референс...")
+
+        sem = asyncio.Semaphore(max(1, min(max_concurrency, total)))
+        done_count = 0
+        last_cb_ts = time.monotonic()
+
+        async def _one(idx: int, img_b: bytes) -> str:
+            nonlocal done_count, last_cb_ts
+            mime, ext = _detect_image_mime(img_b)
+            async with sem:
+                url = await self.upload_media(img_b, f"ref_{idx + 1}.{ext}", mime)
+            done_count += 1
+            if status_cb and total > 1:
+                now = time.monotonic()
+                if done_count == total or (now - last_cb_ts) >= 0.9:
+                    last_cb_ts = now
+                    try:
+                        await status_cb(f"Загружаю фото-референсы ({done_count}/{total})...")
+                    except Exception:
+                        pass
+            return url
+
+        return list(await asyncio.gather(*(_one(i, b) for i, b in enumerate(images))))
 
     async def _register_byteplus_library(
         self,
@@ -431,7 +497,8 @@ class SevenArtClient:
         """Register Seedance media references in server library and wait briefly if any are still checking."""
         if not items:
             return
-        for poll_i in range(12):
+        total = len(items)
+        for poll_i in range(16):
             status, data, _ = await self._api_json_raw(
                 "POST",
                 "/api/byteplus/library/register",
@@ -449,9 +516,10 @@ class SevenArtClient:
             checking = [it for it in res_items if str(it.get("status") or "").lower() == "checking"]
             if not checking:
                 return
-            if status_cb and poll_i == 0:
-                await status_cb("Проверяю и регистрирую видео-референс на сервере...")
-            await asyncio.sleep(2.5)
+            ready = max(0, total - len(checking))
+            if status_cb and (poll_i == 0 or poll_i % 2 == 1):
+                await status_cb(f"Проверяю референсы на сервере ({ready}/{total})...")
+            await asyncio.sleep(1.5)
 
     async def create_image_task(
         self,
@@ -468,12 +536,7 @@ class SevenArtClient:
 
         if raw_imgs and max_refs > 0:
             use_imgs = raw_imgs[:max_refs]
-            if status_cb:
-                await status_cb(f"Загружаю референс-фото ({len(use_imgs)})...")
-            for idx, img_b in enumerate(use_imgs):
-                mime, ext = _detect_image_mime(img_b)
-                u = await self.upload_media(img_b, f"ref_{idx + 1}.{ext}", mime)
-                img_urls.append(u)
+            img_urls = await self.upload_images_parallel(use_imgs, status_cb=status_cb)
 
         allowed_ratios = list(model_info.get("ratios") or ["1:1", "9:16", "16:9"])
         req_ar = str(ratio or "").strip()
@@ -601,7 +664,7 @@ class SevenArtClient:
         if req_ar.lower() in ("auto", "adaptive"):
             req_ar = "auto"
 
-        # Upload media
+        # Upload all media (images, video, audio) CONCURRENTLY for fast multi-ref startup
         img_urls: List[str] = []
         vid_url: str = ""
         aud_url: str = ""
@@ -610,27 +673,45 @@ class SevenArtClient:
         quoted_credits: Optional[int] = None
         library_items: List[Dict[str, str]] = []
 
-        if raw_imgs and max_img_refs > 0:
-            use_imgs = raw_imgs[:max_img_refs]
-            if status_cb:
-                await status_cb(f"Загружаю фото-референсы ({len(use_imgs)})...")
-            for idx, img_b in enumerate(use_imgs):
-                mime, ext = _detect_image_mime(img_b)
-                u = await self.upload_media(img_b, f"ref_{idx + 1}.{ext}", mime)
-                img_urls.append(u)
-                library_items.append({"url": u, "kind": "image"})
+        async def _upload_imgs_coro() -> List[str]:
+            if raw_imgs and max_img_refs > 0:
+                return await self.upload_images_parallel(raw_imgs[:max_img_refs], status_cb=status_cb)
+            return []
 
-        if has_vid and ref_video:
+        async def _upload_vid_coro() -> Tuple[str, Dict[str, Any]]:
+            if not (has_vid and ref_video):
+                return "", {}
             min_side = 720 if vref_style == "kling_omni" else 480
-            max_v_dur = 15.0
-            if status_cb:
+            if status_cb and not raw_imgs:
                 await status_cb("Подготавливаю и загружаю видео-референс...")
-            norm_vid, vmeta = await asyncio.to_thread(
-                _prepare_video_ref_sync, ref_video, min_side, 1920, max_v_dur
+            norm_vid, vm = await asyncio.to_thread(
+                _prepare_video_ref_sync, ref_video, min_side, 1920, 15.0
             )
-            vid_url = await self.upload_media(norm_vid, "ref_video.mp4", "video/mp4")
-            library_items.append({"url": vid_url, "kind": "video"})
-            video_input_duration = max(1, int(round(float(vmeta.get("duration") or 4.0))))
+            vu = await self.upload_media(norm_vid, "ref_video.mp4", "video/mp4")
+            return vu, vm
+
+        async def _upload_aud_coro() -> str:
+            if not (has_aud and audio_bytes):
+                return ""
+            if status_cb and not raw_imgs and not has_vid:
+                await status_cb("Подготавливаю и загружаю аудио-референс...")
+            aud_b, aud_mime, aud_ext = await asyncio.to_thread(_ensure_mp3_audio_sync, audio_bytes)
+            return await self.upload_media(aud_b, f"ref_audio.{aud_ext}", aud_mime)
+
+        if (raw_imgs and max_img_refs > 0) or (has_vid and ref_video) or (has_aud and audio_bytes):
+            await self._ensure_login()
+            img_urls, (vid_url, vmeta), aud_url = await asyncio.gather(
+                _upload_imgs_coro(),
+                _upload_vid_coro(),
+                _upload_aud_coro(),
+            )
+            for u in img_urls:
+                library_items.append({"url": u, "kind": "image"})
+            if vid_url:
+                library_items.append({"url": vid_url, "kind": "video"})
+                video_input_duration = max(1, int(round(float(vmeta.get("duration") or 4.0))))
+            if aud_url:
+                library_items.append({"url": aud_url, "kind": "audio"})
 
         ar = next(
             (r for r in allowed_ratios if r.lower() == req_ar.lower()),
@@ -656,13 +737,6 @@ class SevenArtClient:
                 ar = str(model_info.get("default_ratio") or allowed_ratios[0])
         if ar.lower() == "auto":
             ar = "auto"
-
-        if has_aud and audio_bytes:
-            if status_cb:
-                await status_cb("Подготавливаю и загружаю аудио-референс...")
-            aud_b, aud_mime, aud_ext = await asyncio.to_thread(_ensure_mp3_audio_sync, audio_bytes)
-            aud_url = await self.upload_media(aud_b, f"ref_audio.{aud_ext}", aud_mime)
-            library_items.append({"url": aud_url, "kind": "audio"})
 
         # Run provider-specific video-reference source checks & library registration
         if vref_style == "seedance" and library_items:
@@ -894,20 +968,18 @@ class SevenArtClient:
         return f"{self.base_url}/{u.lstrip('/')}"
 
     async def download_video(self, url: str) -> bytes:
-        connector = aiohttp.TCPConnector(ssl=_make_ssl_context())
-        async with aiohttp.ClientSession(connector=connector) as s:
-            async with s.get(self.get_full_url(url), timeout=aiohttp.ClientTimeout(total=240)) as resp:
-                if resp.status != 200:
-                    raise RuntimeError(f"Ошибка скачивания видео (HTTP {resp.status}).")
-                return await resp.read()
+        s = await self._get_upload_session()
+        async with s.get(self.get_full_url(url), timeout=aiohttp.ClientTimeout(total=240)) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"Ошибка скачивания видео (HTTP {resp.status}).")
+            return await resp.read()
 
     async def download_image(self, url: str) -> bytes:
-        connector = aiohttp.TCPConnector(ssl=_make_ssl_context())
-        async with aiohttp.ClientSession(connector=connector) as s:
-            async with s.get(self.get_full_url(url), timeout=aiohttp.ClientTimeout(total=120)) as resp:
-                if resp.status != 200:
-                    raise RuntimeError(f"Ошибка скачивания изображения (HTTP {resp.status}).")
-                return await resp.read()
+        s = await self._get_upload_session()
+        async with s.get(self.get_full_url(url), timeout=aiohttp.ClientTimeout(total=120)) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"Ошибка скачивания изображения (HTTP {resp.status}).")
+            return await resp.read()
 
     async def download_audio(self, url: str) -> bytes:
         return await self.download_video(url)

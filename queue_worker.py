@@ -1151,9 +1151,6 @@ class GenerationQueue:
 
         try:
             if backend == "sevenart_video":
-                prepared_refs = [
-                    image_utils.prepare_user_image(b, job.ratio or "9:16") for b in all_refs if b
-                ]
                 submit_start = asyncio.get_event_loop().time()
 
                 async def _sa_v_status(stage_text: str) -> None:
@@ -1162,6 +1159,19 @@ class GenerationQueue:
                         job,
                         self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
                     )
+
+                valid_refs = [b for b in all_refs if b]
+                if len(valid_refs) >= 3:
+                    await _sa_v_status(f"Подготавливаю референсы ({len(valid_refs)})...")
+                prepared_refs = (
+                    list(
+                        await asyncio.gather(
+                            *(asyncio.to_thread(image_utils.prepare_user_image, b, job.ratio or "9:16") for b in valid_refs)
+                        )
+                    )
+                    if valid_refs
+                    else []
+                )
 
                 ref_vid = job.ref_video if model_info.get("video_ref") else None
                 aud_b = job.audio_bytes if model_info.get("audio_ref") else None
@@ -1181,9 +1191,6 @@ class GenerationQueue:
                 )
 
             elif backend == "sevenart_image":
-                prepared_refs = [
-                    image_utils.prepare_user_image(b, job.ratio or "1:1") for b in all_refs if b
-                ]
                 submit_start = asyncio.get_event_loop().time()
 
                 async def _sa_i_status(stage_text: str) -> None:
@@ -1192,6 +1199,19 @@ class GenerationQueue:
                         job,
                         self._format_progress_message(job, pct=8, elapsed=el, stage=stage_text),
                     )
+
+                valid_refs = [b for b in all_refs if b]
+                if len(valid_refs) >= 3:
+                    await _sa_i_status(f"Подготавливаю референсы ({len(valid_refs)})...")
+                prepared_refs = (
+                    list(
+                        await asyncio.gather(
+                            *(asyncio.to_thread(image_utils.prepare_user_image, b, job.ratio or "1:1") for b in valid_refs)
+                        )
+                    )
+                    if valid_refs
+                    else []
+                )
 
                 task_id = await self.sevenart_client.create_image_task(
                     model_info=model_info,
