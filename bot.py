@@ -1442,7 +1442,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             video_line = (
                 f"{ce('warn', '⚠️')} <b>Видео-референс:</b> прикреплён{rv_meta}{rv_grid_note}, "
                 f"но <b>{minfo['name']}</b> не поддерживает видео-реф "
-                f"<i>(выберите MiniMax H3 / Highspeed / Fast / Lite)</i>\n"
+                f"<i>(выберите модель с поддержкой видео-референса)</i>\n"
             )
     else:
         video_line = ""
@@ -1452,6 +1452,8 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
         f"{ce('cosmos', '🎭')} <b>Камео:</b> " + ", ".join(f"<code>@{html.escape(h)}</code>" for h in c_handles) + "\n"
         if c_handles else ""
     )
+    prompt_str = str(prompt or "—")
+    prompt_display = html.escape(prompt_str[:650] + ("…" if len(prompt_str) > 650 else ""))
 
     if minfo.get("backend") == "promptwise_voice":
         audio_ref = "Аудио-референс прикреплен (Voice Changer)" if draft.get("audio_bytes") else ref_badge
@@ -1461,7 +1463,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             f"{ce('voice', '🎙')} <b>Меню озвучки ElevenLabs V3</b>\n\n"
             f"{user_line}"
             f"{ce('console', '🤖')} <b>Модель:</b> {minfo['name']} — <i>{minfo['desc']}</i>\n"
-            f"{ce('book', '📝')} <b>Текст для озвучки:</b> <i>{html.escape(str(prompt))}</i>\n"
+            f"{ce('book', '📝')} <b>Текст для озвучки:</b> <i>{prompt_display}</i>\n"
             f"{ce('pin', '📌')} <b>Референс:</b> {audio_ref}\n"
             f"{cost_line}\n"
             f"{ce('down', '👇')} <i>Нажмите «Озвучить» или переключите модель:</i>\n"
@@ -1495,7 +1497,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
         return (
             f"{ce('rocket', '🎬')} <b>{step1_title}</b>\n\n"
             f"{user_line}"
-            f"{ce('idea', '📝')} <b>Промпт:</b> <i>{html.escape(str(prompt))}</i>\n"
+            f"{ce('idea', '📝')} <b>Промпт:</b> <i>{prompt_display}</i>\n"
             f"{ce('pin', '📌')} <b>Референсы:</b> {ref_badge}\n"
             f"{cameo_line}"
             f"{video_line}"
@@ -1511,7 +1513,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
             f"{ce('load_hourglass', '⏱')} <b>Шаг 2 из 3: Выберите длительность видео</b>\n\n"
             f"{user_line}"
             f"{ce('console', '🤖')} <b>Модель:</b> {minfo['name']} ({min_dur}–{max_dur} сек)\n"
-            f"{ce('idea', '📝')} <b>Промпт:</b> <i>{html.escape(str(prompt))}</i>\n"
+            f"{ce('idea', '📝')} <b>Промпт:</b> <i>{prompt_display}</i>\n"
             f"{ce('pin', '📌')} <b>Референсы:</b> {ref_badge}\n"
             f"{cameo_line}"
             f"{video_line}"
@@ -1563,7 +1565,7 @@ def format_video_draft_text(draft: Dict[str, Any]) -> str:
         f"{user_line}"
         f"{ce('console', '🤖')} <b>Модель:</b> {minfo['name']}\n"
         f"{ce('load_hourglass', '⏱')} <b>Длительность:</b> {dur_str}\n"
-        f"{ce('idea', '📝')} <b>Промпт:</b> <i>{html.escape(str(prompt))}</i>\n"
+        f"{ce('idea', '📝')} <b>Промпт:</b> <i>{prompt_display}</i>\n"
         f"{ce('pin', '📌')} <b>Референсы:</b> {ref_badge}\n"
         f"{cameo_line}"
         f"{video_line}"
@@ -1612,11 +1614,13 @@ def format_image_draft_text(draft: Dict[str, Any]) -> str:
         else f"{ce('card', '💳')} <b>Стоимость:</b> Бесплатно\n"
     )
 
+    prompt_str = str(prompt or "—")
+    prompt_display = html.escape(prompt_str[:650] + ("…" if len(prompt_str) > 650 else ""))
     return (
         f"{ce('wand', '🖼')} <b>Отдельное меню генерации изображений</b>\n\n"
         f"{user_line}"
         f"{ce('console', '🤖')} <b>Фото-модель:</b> {minfo['name']} — <i>{minfo['desc']}</i>\n"
-        f"{ce('idea', '📝')} <b>Промпт:</b> <i>{html.escape(str(prompt))}</i>\n"
+        f"{ce('idea', '📝')} <b>Промпт:</b> <i>{prompt_display}</i>\n"
         f"{ce('pin', '📌')} <b>Референсы:</b> {ref_badge}\n"
         f"{cameo_line}"
         f"{ce('uhd', '📐')} <b>Качество и пропорции:</b> {res} | {ratio}\n"
@@ -1721,17 +1725,20 @@ async def attach_reference_video_to_draft(
     source_msg: Optional[Message] = None,
     wants_omni: bool = False,
 ) -> Tuple[int, Optional[str], int, int, bool]:
-    """Attach a reference video, auto-detect duration & format, extract audio, and keep Seedance 2.5 up to 30s."""
+    """Attach a reference video, auto-detect duration & format fast without blocking menu open."""
     fb_dur, fb_w, fb_h = _extract_tg_video_hints(source_msg)
-    vid_dur, vid_ratio = await probe_video_meta(
-        video_bytes, fallback_duration=fb_dur, fallback_w=fb_w, fallback_h=fb_h
-    )
-    video_audio = await extract_audio_from_video(video_bytes)
+    if fb_dur > 0 and fb_w > 0 and fb_h > 0:
+        vid_dur = max(1, int(round(float(fb_dur))))
+        vid_ratio = _aspect_ratio_from_dims(fb_w, fb_h)
+    else:
+        vid_dur, vid_ratio = await probe_video_meta(
+            video_bytes, fallback_duration=fb_dur, fallback_w=fb_w, fallback_h=fb_h
+        )
 
     draft["ref_video"] = video_bytes
     draft["orig_ref_video"] = video_bytes
     draft["ref_video_grid_size"] = 0
-    draft["ref_video_has_audio"] = bool(video_audio)
+    draft["ref_video_has_audio"] = True
     if vid_dur > 0:
         draft["ref_video_sec"] = vid_dur
     if vid_ratio:
@@ -1751,7 +1758,7 @@ async def attach_reference_video_to_draft(
         draft["ratio"] = vid_ratio
     min_d, max_d, _, _ = align_draft_to_model(draft, minfo_v, owner_id=owner_id)
     sync_draft_references(draft)
-    return vid_dur, draft.get("ratio") or vid_ratio, min_d, max_d, bool(video_audio)
+    return vid_dur, draft.get("ratio") or vid_ratio, min_d, max_d, True
 
 
 async def probe_video_seconds(data: bytes) -> int:
@@ -1928,44 +1935,48 @@ async def handle_start_and_help(message: Message, state: FSMContext):
         await message.answer(text, reply_markup=start_kb, parse_mode="HTML")
 
 
+async def _download_tg_file_bytes(bot: Bot, file_id: str, timeout_sec: float = 20.0) -> Optional[bytes]:
+    """Download a Telegram file by file_id with timeout and 1 automatic retry."""
+    for attempt in range(2):
+        try:
+            file_info = await asyncio.wait_for(bot.get_file(file_id), timeout=min(15.0, timeout_sec))
+            buf = io.BytesIO()
+            await asyncio.wait_for(bot.download_file(file_info.file_path, destination=buf), timeout=timeout_sec)
+            val = buf.getvalue()
+            if val:
+                return val
+        except Exception as e:
+            if attempt == 0:
+                await asyncio.sleep(0.35)
+                continue
+            logger.warning(f"Failed to download TG file {file_id}: {e}")
+    return None
+
+
+def _is_image_document(doc) -> bool:
+    if not doc:
+        return False
+    return bool(
+        (doc.mime_type and doc.mime_type.startswith("image/"))
+        or (doc.file_name and doc.file_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".jfif", ".bmp", ".heic")))
+    )
+
+
 async def extract_image_bytes(message: Message, bot: Bot) -> Optional[bytes]:
     """Extract image bytes from message directly (photo/doc) or from reply_to_message."""
     try:
         if message.photo:
-            photo = message.photo[-1]
-            file_info = await bot.get_file(photo.file_id)
-            buf = io.BytesIO()
-            await bot.download_file(file_info.file_path, destination=buf)
-            return buf.getvalue()
+            return await _download_tg_file_bytes(bot, message.photo[-1].file_id, timeout_sec=20.0)
 
-        if message.document:
-            is_img = (message.document.mime_type and message.document.mime_type.startswith("image/")) or (
-                message.document.file_name and message.document.file_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-            )
-            if is_img:
-                file_info = await bot.get_file(message.document.file_id)
-                buf = io.BytesIO()
-                await bot.download_file(file_info.file_path, destination=buf)
-                return buf.getvalue()
+        if message.document and _is_image_document(message.document):
+            return await _download_tg_file_bytes(bot, message.document.file_id, timeout_sec=25.0)
 
         if message.reply_to_message:
             if message.reply_to_message.photo:
-                photo = message.reply_to_message.photo[-1]
-                file_info = await bot.get_file(photo.file_id)
-                buf = io.BytesIO()
-                await bot.download_file(file_info.file_path, destination=buf)
-                return buf.getvalue()
+                return await _download_tg_file_bytes(bot, message.reply_to_message.photo[-1].file_id, timeout_sec=20.0)
 
-            if message.reply_to_message.document:
-                doc = message.reply_to_message.document
-                is_img = (doc.mime_type and doc.mime_type.startswith("image/")) or (
-                    doc.file_name and doc.file_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-                )
-                if is_img:
-                    file_info = await bot.get_file(doc.file_id)
-                    buf = io.BytesIO()
-                    await bot.download_file(file_info.file_path, destination=buf)
-                    return buf.getvalue()
+            if message.reply_to_message.document and _is_image_document(message.reply_to_message.document):
+                return await _download_tg_file_bytes(bot, message.reply_to_message.document.file_id, timeout_sec=25.0)
     except Exception as e:
         logger.warning(f"Failed to extract image bytes: {e}")
 
@@ -2064,7 +2075,7 @@ def remember_photo(chat_id: int, user_id: int, message_id: int, media_group_id: 
     u_key = (chat_id, user_id)
     u_list = recent_user_photos.setdefault(u_key, [])
     u_list.append((now, message_id, img_bytes))
-    recent_user_photos[u_key] = [(ts, mid, b) for (ts, mid, b) in u_list if now - ts < 600][-20:]
+    recent_user_photos[u_key] = [(ts, mid, b) for (ts, mid, b) in u_list if now - ts < 600][-30:]
 
 
 def get_recent_photos_for_user(chat_id: int, user_id: int, max_age_sec: float = 120.0) -> List[bytes]:
@@ -3185,8 +3196,47 @@ async def handle_balance_command(message: Message, queue: GenerationQueue):
 
 # Buffers for Telegram albums (media groups) and rapid video+photo batches
 media_group_buffers: Dict[str, Dict[str, Any]] = {}
-MEDIA_GROUP_DEBOUNCE_SEC = 1.2
+MEDIA_GROUP_DEBOUNCE_SEC = 0.35
+MEDIA_SINGLE_DEBOUNCE_SEC = 0.45
 _user_draft_locks: Dict[int, asyncio.Lock] = {}
+_cached_bot_username: Optional[str] = None
+
+
+async def _get_bot_username(bot: Bot) -> str:
+    global _cached_bot_username
+    if _cached_bot_username is None:
+        try:
+            me = await bot.me()
+            _cached_bot_username = (me.username or "").strip()
+        except Exception:
+            return ""
+    return _cached_bot_username
+
+
+async def _wait_pending_user_media(chat_id: int, user_id: int, timeout: float = 6.0) -> None:
+    """Wait briefly for any in-flight album/photo downloads from this user so /video right after photos catches them all."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        pending_bufs = []
+        for k, buf in list(media_group_buffers.items()):
+            msgs = buf.get("messages") or []
+            if not msgs:
+                continue
+            m0 = msgs[0]
+            if m0.chat.id == chat_id and m0.from_user and m0.from_user.id == user_id:
+                pending_bufs.append((k, buf))
+        if not pending_bufs:
+            return
+        still_downloading = any(int(b.get("pending_downloads") or 0) > 0 for _, b in pending_bufs)
+        if not still_downloading:
+            # Cancel redundant auto-flush tasks so /video handles all downloaded refs in ONE menu
+            for k, b in pending_bufs:
+                t = b.get("task")
+                if t and not t.done():
+                    t.cancel()
+                media_group_buffers.pop(k, None)
+            return
+        await asyncio.sleep(0.1)
 
 VIDEO_REPLACE_RE = re.compile(r"\b(?:замен\w*|помен\w*|подмен\w*)\b", re.I)
 
@@ -3359,11 +3409,18 @@ async def launch_draft_generation_now(
 
 async def show_or_update_menu(message: Message, bot: Bot, draft: Dict[str, Any], user_id: int):
     touch_draft(draft)
-    """Edit the already open settings menu in place (no duplicate menus), or send a new one."""
+    """Edit the already open settings menu in place when nearby, or send a fresh menu right under the user's message."""
     text = format_draft_text(draft)
     kb = build_settings_keyboard(draft, user_id)
     mid = draft.get("menu_message_id")
-    if mid and draft.get("menu_chat_id") == message.chat.id:
+    is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
+    max_scroll_gap = 12 if is_group else 25
+    can_edit_in_place = (
+        bool(mid)
+        and draft.get("menu_chat_id") == message.chat.id
+        and abs(int(message.message_id or 0) - int(mid or 0)) <= max_scroll_gap
+    )
+    if can_edit_in_place:
         try:
             await bot.edit_message_text(
                 chat_id=message.chat.id,
@@ -3377,7 +3434,21 @@ async def show_or_update_menu(message: Message, bot: Bot, draft: Dict[str, Any],
             if "not modified" in str(e).lower():
                 return
             logger.debug(f"Failed to edit existing menu message: {e}")
-    sent = await message.reply(text=text, reply_markup=kb, parse_mode="HTML")
+    try:
+        sent = await message.reply(
+            text=text,
+            reply_markup=kb,
+            parse_mode="HTML",
+            allow_sending_without_reply=True,
+        )
+    except Exception as reply_err:
+        logger.warning(f"message.reply failed in show_or_update_menu ({reply_err}), falling back to send_message")
+        sent = await bot.send_message(
+            chat_id=message.chat.id,
+            text=text,
+            reply_markup=kb,
+            parse_mode="HTML",
+        )
     draft["menu_message_id"] = sent.message_id
     draft["menu_chat_id"] = sent.chat.id
 
@@ -3417,31 +3488,56 @@ async def extract_video_bytes(message: Message, bot: Bot) -> Optional[bytes]:
         file_id, size = info
         if size and size > MAX_TG_DOWNLOAD_BYTES:
             raise ValueError("too_big")
-        file_info = await bot.get_file(file_id)
-        buf = io.BytesIO()
-        await bot.download_file(file_info.file_path, destination=buf)
-        return buf.getvalue()
+        val = await _download_tg_file_bytes(bot, file_id, timeout_sec=45.0)
+        if val:
+            return val
     return None
+
+
+def _schedule_media_buffer_flush(
+    key: str,
+    buf: Dict[str, Any],
+    group_id: Optional[str],
+    bot: Bot,
+    state: FSMContext,
+    queue: GenerationQueue,
+) -> None:
+    """Schedule buffer flush ONLY after all in-flight downloads for this batch have finished."""
+    if media_group_buffers.get(key) is not buf:
+        return
+    if int(buf.get("pending_downloads") or 0) > 0:
+        return
+    if buf.get("task") and not buf["task"].done():
+        buf["task"].cancel()
+
+    delay = MEDIA_GROUP_DEBOUNCE_SEC if group_id else MEDIA_SINGLE_DEBOUNCE_SEC
+
+    async def _flush():
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        if int(buf.get("pending_downloads") or 0) > 0:
+            return
+        data = media_group_buffers.pop(key, None)
+        if not data:
+            return
+        await _dispatch_media_buffer(data, group_id, bot, state, queue)
+
+    buf["task"] = asyncio.create_task(_flush())
 
 
 @router.message(_is_video_message)
 async def handle_video_reference(message: Message, bot: Bot, state: FSMContext, queue: GenerationQueue):
-    """Video as a reference: buffer together with any companion photos into ONE window (or auto-launch on replace)."""
+    """Video as a reference: register in buffer BEFORE downloading so albums/captions never race or drop."""
     user_id = message.from_user.id
     caption = (message.caption or "").strip()
     is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
 
-    try:
-        video_bytes = await extract_video_bytes(message, bot)
-    except ValueError:
+    vinfo = _message_video_file(message)
+    if vinfo and vinfo[1] and vinfo[1] > MAX_TG_DOWNLOAD_BYTES:
         await message.reply("⚠️ Видео больше 20 МБ — Telegram не даёт боту скачать такой файл. Пришлите видео короче/легче.")
         return
-    except Exception as e:
-        logger.error(f"Failed to download reference video: {e}", exc_info=True)
-        return
-    if not video_bytes:
-        return
-    remember_video(message.chat.id, user_id, video_bytes)
 
     # Support `/grid` or `/сетка` in video caption directly
     grid_cap_clean = caption
@@ -3449,6 +3545,14 @@ async def handle_video_reference(message: Message, bot: Bot, state: FSMContext, 
         grid_cap_clean = re.sub(r"@\w+", "", grid_cap_clean).strip()
     grid_cap_m = re.match(r"^/(grid|сетка|mesh)(?:@\w+)?(?:\s+(.*))?$", grid_cap_clean, re.I | re.S)
     if grid_cap_m:
+        try:
+            video_bytes = await extract_video_bytes(message, bot)
+        except ValueError:
+            await message.reply("⚠️ Видео больше 20 МБ — Telegram не даёт боту скачать такой файл. Пришлите видео короче/легче.")
+            return
+        if not video_bytes:
+            return
+        remember_video(message.chat.id, user_id, video_bytes)
         status_msg = await message.reply(f"{ce('load_gears', '⚙️')} Накладываю сетку на видео...")
         try:
             await process_grid_video(message, bot, video_bytes, (grid_cap_m.group(2) or "").strip())
@@ -3464,37 +3568,49 @@ async def handle_video_reference(message: Message, bot: Bot, state: FSMContext, 
 
     draft_m = fresh_draft(user_id)
     if draft_m and draft_m.get("menu_mode") == "motion":
+        try:
+            video_bytes = await extract_video_bytes(message, bot)
+        except ValueError:
+            await message.reply("⚠️ Видео больше 20 МБ — Telegram не даёт боту скачать такой файл. Пришлите видео короче/легче.")
+            return
+        if not video_bytes:
+            return
+        remember_video(message.chat.id, user_id, video_bytes)
         draft_m["ref_video"] = video_bytes
         draft_m["motion_sec"] = await probe_video_seconds(video_bytes)
         draft_m["model_key"] = draft_m.get("model_key") if draft_m.get("model_key") in MOTION_MODEL_KEYS else MOTION_MODEL_KEY
         await show_or_update_menu(message, bot, draft_m, user_id)
         return
 
-    # Buffer into the SAME shared media_group_buffers used by handle_photo so video + photo albums produce ONE window!
+    # Register in shared media buffer SYNCHRONOUSLY before awaiting download!
     group_id = message.media_group_id
     key = f"{message.chat.id}:{group_id}" if group_id else f"{message.chat.id}:user_{user_id}"
     buf = media_group_buffers.setdefault(
         key,
-        {"messages": [], "images": [], "videos": [], "video_msgs": [], "task": None},
+        {"messages": [], "image_items": [], "videos": [], "video_msgs": [], "pending_downloads": 0, "task": None, "typing_sent": False},
     )
     buf["messages"].append(message)
-    buf["videos"].append(video_bytes)
-    buf["video_msgs"].append(message)
-
+    buf["pending_downloads"] += 1
     if buf["task"] and not buf["task"].done():
         buf["task"].cancel()
 
-    async def _flush():
-        try:
-            await asyncio.sleep(MEDIA_GROUP_DEBOUNCE_SEC)
-        except asyncio.CancelledError:
-            return
-        data = media_group_buffers.pop(key, None)
-        if not data:
-            return
-        await _dispatch_media_buffer(data, group_id, bot, state, queue)
+    if not buf["typing_sent"] and (not is_group or caption.startswith("/") or fresh_draft(user_id) is not None):
+        buf["typing_sent"] = True
+        asyncio.create_task(bot.send_chat_action(message.chat.id, "typing"))
 
-    buf["task"] = asyncio.create_task(_flush())
+    try:
+        video_bytes = await extract_video_bytes(message, bot)
+        if video_bytes:
+            remember_video(message.chat.id, user_id, video_bytes)
+            buf["videos"].append((message.message_id, video_bytes))
+            buf["video_msgs"].append(message)
+    except ValueError:
+        await message.reply("⚠️ Видео больше 20 МБ — Telegram не даёт боту скачать такой файл. Пришлите видео короче/легче.")
+    except Exception as e:
+        logger.error(f"Failed to download reference video: {e}", exc_info=True)
+    finally:
+        buf["pending_downloads"] = max(0, int(buf.get("pending_downloads") or 1) - 1)
+        _schedule_media_buffer_flush(key, buf, group_id, bot, state, queue)
 
 
 
@@ -3610,7 +3726,11 @@ async def _dispatch_media_buffer(
         return
     user_id = msgs[0].from_user.id
     async with _get_user_draft_lock(user_id):
-        imgs: List[bytes] = list(data.get("images") or [])
+        # Preserve original message order for all downloaded images
+        raw_img_items = sorted(data.get("image_items") or [], key=lambda x: x[0])
+        imgs: List[bytes] = [b for _, b in raw_img_items if b]
+        if not imgs and data.get("images"):
+            imgs = [b for b in (data.get("images") or []) if b]
         if group_id:
             cached_imgs = list(media_group_cache.get(group_id) or [])
             combined_imgs: List[bytes] = []
@@ -3619,8 +3739,13 @@ async def _dispatch_media_buffer(
                     combined_imgs.append(b)
             imgs = combined_imgs
 
-        videos: List[bytes] = [v for v in (data.get("videos") or []) if v]
-        video_msgs: List[Message] = list(data.get("video_msgs") or [])
+        raw_vids = data.get("videos") or []
+        videos: List[bytes] = []
+        if raw_vids and isinstance(raw_vids[0], tuple):
+            videos = [v for _, v in sorted(raw_vids, key=lambda x: x[0]) if v]
+        else:
+            videos = [v for v in raw_vids if v]
+        video_msgs: List[Message] = sorted(data.get("video_msgs") or [], key=lambda m: m.message_id)
 
         try:
             if videos:
@@ -3637,6 +3762,17 @@ async def _dispatch_media_buffer(
                 await process_photo_batch(msgs, bot, state, direct_bytes=imgs, queue=queue)
         except Exception as e:
             logger.error(f"Media batch processing failed: {e}", exc_info=True)
+            cap_msg = next((m for m in msgs if (m.caption or "").strip()), msgs[0])
+            cap_txt = (cap_msg.caption or "").strip()
+            if cap_msg.chat.type == ChatType.PRIVATE or cap_txt.startswith("/"):
+                try:
+                    await cap_msg.reply(
+                        f"{ce('warn', '⚠️')} Не удалось открыть меню для медиа-файлов. Попробуйте отправить запрос ещё раз.",
+                        parse_mode="HTML",
+                        allow_sending_without_reply=True,
+                    )
+                except Exception:
+                    pass
 
 
 async def process_video_media_batch(
@@ -3648,28 +3784,31 @@ async def process_video_media_batch(
     state: FSMContext,
     queue: GenerationQueue,
 ):
-    """Attach video reference + any companion photos into ONE draft & ONE window (or auto-launch on 'замени...')."""
+    """Attach video reference + any companion photos into ONE draft & ONE window."""
     message = next((m for m in messages if (m.caption or "").strip()), video_msg)
     user_id = message.from_user.id
     caption = (message.caption or "").strip()
+    cap_lower = caption.lower()
     is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
 
+    is_explicit_cmd = bool(re.match(r"^/(video|gen|prompt|v|s2|omni)\b", cap_lower))
     clean_prompt = re.sub(
         r"^/(video|gen|prompt|v|s2|omni)(@\w+)?\s*", "", caption, flags=re.I
     )
-    wants_omni = caption.lower().startswith("/omni")
+    wants_omni = cap_lower.startswith("/omni")
 
     if is_group:
-        bot_info = await bot.me()
-        clean_prompt = clean_prompt.replace(f"@{bot_info.username}", "").replace(f"@{bot_info.username}".lower(), "").strip()
+        bot_un = await _get_bot_username(bot)
+        if bot_un:
+            clean_prompt = re.sub(rf"@{re.escape(bot_un)}", "", clean_prompt, flags=re.I).strip()
         is_reply_to_bot = bool(
             message.reply_to_message
             and getattr(message.reply_to_message, "from_user", None)
             and message.reply_to_message.from_user.is_bot
         )
         addressed = (
-            caption.lower().startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/grid", "/сетка", "/mesh"))
-            or f"@{bot_info.username}".lower() in caption.lower()
+            cap_lower.startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/grid", "/сетка", "/mesh"))
+            or (bool(bot_un) and f"@{bot_un.lower()}" in cap_lower)
             or is_reply_to_bot
             or fresh_draft(user_id) is not None
         )
@@ -3683,10 +3822,10 @@ async def process_video_media_batch(
     user_wrote_prompt = bool(clean_prompt)
     logger.info(
         f"[refs] unified video batch from user {user_id}: video={len(video_bytes)}B, "
-        f"images={len(images)}, caption={user_wrote_prompt}"
+        f"images={len(images)}, caption={user_wrote_prompt}, explicit_cmd={is_explicit_cmd}"
     )
 
-    draft = fresh_draft(user_id)
+    draft = None if is_explicit_cmd else fresh_draft(user_id)
     if draft and draft.get("menu_mode", "video") == "video":
         if clean_prompt:
             draft["prompt"] = clean_prompt
@@ -3734,9 +3873,7 @@ async def process_video_media_batch(
 async def handle_photo(message: Message, bot: Bot, state: FSMContext, queue: GenerationQueue):
     if message.document:
         doc = message.document
-        is_img = (doc.mime_type and doc.mime_type.startswith("image/")) or (
-            doc.file_name and doc.file_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-        )
+        is_img = _is_image_document(doc)
         is_audio = (doc.mime_type and doc.mime_type.startswith("audio/")) or (
             doc.file_name and doc.file_name.lower().endswith(
                 (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus", ".wma", ".oga")
@@ -3748,49 +3885,52 @@ async def handle_photo(message: Message, bot: Bot, state: FSMContext, queue: Gen
         if not is_img:
             return
 
-    # Extract bytes and immediately record into our rolling media memory
-    img_bytes = await extract_image_bytes(message, bot)
-    if img_bytes:
-        remember_photo(
-            chat_id=message.chat.id,
-            user_id=message.from_user.id,
-            message_id=message.message_id,
-            media_group_id=message.media_group_id,
-            img_bytes=img_bytes,
-        )
+    user_id = message.from_user.id
+    is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
+    caption = (message.caption or "").strip()
 
-    draft_m = fresh_draft(message.from_user.id)
-    if img_bytes and draft_m and draft_m.get("menu_mode") == "motion":
-        draft_m["motion_image"] = img_bytes
-        draft_m["model_key"] = draft_m.get("model_key") if draft_m.get("model_key") in MOTION_MODEL_KEYS else MOTION_MODEL_KEY
-        await show_or_update_menu(message, bot, draft_m, message.from_user.id)
+    draft_m = fresh_draft(user_id)
+    if draft_m and draft_m.get("menu_mode") == "motion":
+        img_bytes = await extract_image_bytes(message, bot)
+        if img_bytes:
+            remember_photo(message.chat.id, user_id, message.message_id, message.media_group_id, img_bytes)
+            draft_m["motion_image"] = img_bytes
+            draft_m["model_key"] = draft_m.get("model_key") if draft_m.get("model_key") in MOTION_MODEL_KEYS else MOTION_MODEL_KEY
+            await show_or_update_menu(message, bot, draft_m, user_id)
         return
 
+    # Register in media_group_buffers SYNCHRONOUSLY before awaiting download so albums NEVER race or drop captions!
     group_id = message.media_group_id
-    # Buffer both albums (including mixed video+photo albums!) and rapid multi-photo uploads
-    key = f"{message.chat.id}:{group_id}" if group_id else f"{message.chat.id}:user_{message.from_user.id}"
+    key = f"{message.chat.id}:{group_id}" if group_id else f"{message.chat.id}:user_{user_id}"
     buf = media_group_buffers.setdefault(
         key,
-        {"messages": [], "images": [], "videos": [], "video_msgs": [], "task": None},
+        {"messages": [], "image_items": [], "videos": [], "video_msgs": [], "pending_downloads": 0, "task": None, "typing_sent": False},
     )
     buf["messages"].append(message)
-    if img_bytes:
-        buf["images"].append(img_bytes)
-
+    buf["pending_downloads"] += 1
     if buf["task"] and not buf["task"].done():
         buf["task"].cancel()
 
-    async def _flush():
-        try:
-            await asyncio.sleep(MEDIA_GROUP_DEBOUNCE_SEC)
-        except asyncio.CancelledError:
-            return
-        data = media_group_buffers.pop(key, None)
-        if not data:
-            return
-        await _dispatch_media_buffer(data, group_id, bot, state, queue)
+    if not buf["typing_sent"] and (not is_group or caption.startswith("/") or draft_m is not None):
+        buf["typing_sent"] = True
+        asyncio.create_task(bot.send_chat_action(message.chat.id, "typing"))
 
-    buf["task"] = asyncio.create_task(_flush())
+    try:
+        img_bytes = await extract_image_bytes(message, bot)
+        if img_bytes:
+            remember_photo(
+                chat_id=message.chat.id,
+                user_id=user_id,
+                message_id=message.message_id,
+                media_group_id=message.media_group_id,
+                img_bytes=img_bytes,
+            )
+            buf["image_items"].append((message.message_id, img_bytes))
+    except Exception as e:
+        logger.warning(f"handle_photo download error for msg {message.message_id}: {e}")
+    finally:
+        buf["pending_downloads"] = max(0, int(buf.get("pending_downloads") or 1) - 1)
+        _schedule_media_buffer_flush(key, buf, group_id, bot, state, queue)
 
 
 async def process_photo_batch(
@@ -3803,6 +3943,7 @@ async def process_photo_batch(
     """Handle one photo or a whole album (all photos become references of ONE draft/menu)."""
     message = next((m for m in messages if (m.caption or "").strip()), messages[0])
     caption = (message.caption or "").strip()
+    cap_lower = caption.lower()
     is_group = message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP)
     user_id = message.from_user.id
 
@@ -3824,14 +3965,20 @@ async def process_photo_batch(
         f"unique={len(set(images))}, has_draft={fresh_draft(user_id) is not None}"
     )
 
-    # In groups, process photos if addressed OR if the user currently has an active draft open
+    bot_un = await _get_bot_username(bot) if is_group else ""
+    bot_username_low = f"@{bot_un.lower()}" if bot_un else ""
+
+    # In groups, process photos if addressed (case-insensitive!) OR reply to bot OR active draft open
     if is_group:
-        bot_info = await bot.me()
-        bot_username = f"@{bot_info.username}".lower()
-        cap_lower = caption.lower()
+        is_reply_to_bot = bool(
+            message.reply_to_message
+            and getattr(message.reply_to_message, "from_user", None)
+            and message.reply_to_message.from_user.is_bot
+        )
         addressed = (
-            caption.startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/image", "/poster", "/img", "/pic", "/photo", "/banana", "/qwen", "/3d", "/model3d", "/world", "/voice", "/tts", "/eleven", "/elevenlabs", "/grid", "/сетка", "/mesh", "/cameo", "/cameos", "/камео"))
-            or bot_username in cap_lower
+            cap_lower.startswith(("/video", "/gen", "/prompt", "/v", "/s2", "/omni", "/image", "/poster", "/img", "/pic", "/photo", "/banana", "/qwen", "/3d", "/model3d", "/world", "/voice", "/tts", "/eleven", "/elevenlabs", "/grid", "/сетка", "/mesh", "/cameo", "/cameos", "/камео"))
+            or (bool(bot_username_low) and bot_username_low in cap_lower)
+            or is_reply_to_bot
             or (not caption and fresh_draft(user_id) is not None)
         )
         if not addressed:
@@ -3849,6 +3996,10 @@ async def process_photo_batch(
         await _save_cameo_shortcut(message, bot, state, cameo_args, images)
         return
 
+    is_explicit_cmd = bool(re.match(
+        r"^/(video|gen|prompt|v|s2|omni|image|poster|img|pic|photo|banana|qwen|3d|model3d|world|voice|tts|eleven|elevenlabs|motion|mc|dance)\b",
+        cap_lower,
+    ))
     is_image_cmd = bool(re.search(r"^/(image|poster|img|pic|photo|banana|qwen)", caption, re.I))
     is_3d_cmd = bool(re.search(r"^/(3d|model3d|world)\b", caption, re.I))
     is_voice_cmd = bool(re.search(r"^/(motion|mc|dance)", caption, re.I))
@@ -3859,18 +4010,16 @@ async def process_photo_batch(
         caption,
         flags=re.I,
     )
-    if is_group:
-        bot_info = await bot.me()
-        bot_username = f"@{bot_info.username}".lower()
-        clean_prompt = clean_prompt.replace(f"@{bot_info.username}", "").replace(bot_username, "").strip()
+    if is_group and bot_un:
+        clean_prompt = re.sub(rf"@{re.escape(bot_un)}", "", clean_prompt, flags=re.I).strip()
     else:
         clean_prompt = clean_prompt.strip()
 
     if not clean_prompt and message.reply_to_message:
         clean_prompt = (message.reply_to_message.text or message.reply_to_message.caption or "").strip()
 
-    # If user already has an active draft open -> attach photos to draft!
-    if fresh_draft(user_id) is not None:
+    # If user already has an active draft open AND did NOT send a brand-new explicit /video or /image command -> attach photos to draft!
+    if not is_explicit_cmd and fresh_draft(user_id) is not None:
         draft = user_drafts[user_id]
         if clean_prompt:
             draft["prompt"] = clean_prompt
@@ -3885,11 +4034,7 @@ async def process_photo_batch(
 
         cur_model = draft.get("model_key", DEFAULT_MODEL)
         minfo = MODELS.get(cur_model, MODELS[DEFAULT_MODEL])
-        if is_omni_cmd and "gemini_omni_1_2_flash" in MODELS:
-            draft["menu_mode"] = "video"
-            draft["model_key"] = "gemini_omni_1_2_flash"
-            align_draft_to_model(draft, MODELS["gemini_omni_1_2_flash"], owner_id=user_id)
-        elif draft.get("menu_mode", "video") == "video" and len(all_refs) > 1 and not minfo.get("multi_ref"):
+        if draft.get("menu_mode", "video") == "video" and len(all_refs) > 1 and not minfo.get("multi_ref"):
             cur_model = DEFAULT_MODEL
             draft["model_key"] = DEFAULT_MODEL
             get_user_prefs(user_id)["model_key"] = DEFAULT_MODEL
@@ -4193,7 +4338,7 @@ async def handle_duration_command(message: Message, command: CommandObject, bot:
 
 # --- Command Handlers (Text Only, Photos Handled Above) ---
 
-@router.message(Command("video", "gen", "prompt", "v", "s2"), ~F.photo, ~F.document)
+@router.message(Command("video", "gen", "prompt", "v", "s2", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
 async def handle_video_command(message: Message, command: CommandObject, bot: Bot, state: FSMContext, queue: GenerationQueue):
     """Open Video Generation Menu."""
     data = await state.get_data()
@@ -4204,6 +4349,7 @@ async def handle_video_command(message: Message, command: CommandObject, bot: Bo
     user_name = get_user_display_name(message.from_user)
     prompt_args = (command.args or "").strip()
 
+    await _wait_pending_user_media(message.chat.id, user_id, timeout=6.0)
     found_refs = await get_all_photos_for_message_or_reply(message, bot)
     ref_images = state_refs if state_refs else found_refs
 
@@ -4274,7 +4420,7 @@ async def handle_video_command(message: Message, command: CommandObject, bot: Bo
     await show_or_update_menu(message, bot, draft, user_id)
 
 
-@router.message(Command("image", "poster", "img", "pic", "photo", "banana", "qwen"), ~F.photo, ~F.document)
+@router.message(Command("image", "poster", "img", "pic", "photo", "banana", "qwen", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
 async def handle_image_command(message: Message, command: CommandObject, bot: Bot, state: FSMContext):
     """Open Dedicated Image Generation Menu (Nano Banana, Flux 3 Image, Qwen Image)."""
     data = await state.get_data()
@@ -4285,6 +4431,7 @@ async def handle_image_command(message: Message, command: CommandObject, bot: Bo
     user_name = get_user_display_name(message.from_user)
     prompt_args = (command.args or "").strip()
 
+    await _wait_pending_user_media(message.chat.id, user_id, timeout=6.0)
     found_refs = await get_all_photos_for_message_or_reply(message, bot)
     ref_images = state_refs if state_refs else found_refs
 
