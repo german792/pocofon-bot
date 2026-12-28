@@ -21,7 +21,14 @@
     7148172629,
     8056255352
   ],
-  "allowed_groups": {},
+  "allowed_groups": {
+    "-1003964049478": {
+      "chat_id": -1003964049478,
+      "title": "POCO AI PRIVATE 2",
+      "added_at": 1798502233.7996936,
+      "added_by": "@GermanUstinf"
+    }
+  },
   "details": {
     "germanustinf": {
       "user_id": 7148172629,
