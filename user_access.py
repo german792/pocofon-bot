@@ -901,6 +901,60 @@ def revoke_user(
     return False, f"⚠️ Пользователь <b>@{clean_id.lstrip('@')}</b> не найден в списке доступа."
 
 
+def revoke_all_access(include_groups: bool = True) -> Tuple[int, str]:
+    """Revoke bot access (whitelist, DM list, and optionally all groups) from ALL non-admin users."""
+    data = _load_access_data()
+    admins = data.get("admins", {})
+    adm_unames = list(dict.fromkeys(
+        [u.strip().lower() for u in admins.get("usernames", []) if str(u).strip()]
+        + list(DEFAULT_ADMIN_USERNAMES)
+    ))
+    adm_ids = list(dict.fromkeys(
+        [int(x) for x in admins.get("user_ids", []) if str(x).lstrip("-").isdigit()]
+        + [int(x) for x in getattr(config, "ADMIN_TELEGRAM_IDS", [])]
+    ))
+
+    prev_users = max(
+        len([u for u in data.get("allowed_usernames", []) if str(u).strip().lower() not in adm_unames]),
+        len([uid for uid in data.get("allowed_user_ids", []) if str(uid).lstrip("-").isdigit() and int(uid) not in adm_ids]),
+    )
+    prev_groups = len(data.get("allowed_groups", {})) if isinstance(data.get("allowed_groups"), dict) else 0
+
+    data["admins"] = {"usernames": adm_unames, "user_ids": adm_ids}
+    data["allowed_usernames"] = list(adm_unames)
+    data["allowed_user_ids"] = list(adm_ids)
+    data["dm_usernames"] = []
+    data["dm_user_ids"] = []
+    if include_groups:
+        data["allowed_groups"] = {}
+
+    new_details: Dict[str, Any] = {}
+    for k, v in (data.get("details") or {}).items():
+        if not isinstance(v, dict):
+            continue
+        u_low = str(v.get("username") or "").strip().lower()
+        uid = v.get("user_id")
+        if k.lower() in adm_unames or u_low in adm_unames or (uid is not None and int(uid) in adm_ids):
+            new_details[k] = v
+    if "germanustinf" not in new_details:
+        new_details["germanustinf"] = {
+            "username": "GermanUstinf",
+            "added_at": time.time(),
+            "added_by": "system",
+            "role": "superadmin",
+        }
+    data["details"] = new_details
+    _save_access_data()
+
+    grp_note = f"\nЗакрыто групп: <b>{prev_groups}</b>" if include_groups else ""
+    return prev_users, (
+        f"🚫 <b>Доступ полностью отозван у всех пользователей!</b>\n"
+        f"Удалено пользователей: <b>{prev_users}</b>{grp_note}\n"
+        f"Список ЛС очищен.\n\n"
+        f"<i>Доступ остался только у администраторов.</i>"
+    )
+
+
 def get_allowed_users_list() -> List[Dict[str, Any]]:
     """Return list of allowed users with details."""
     data = _load_access_data()
@@ -1000,19 +1054,15 @@ class AccessControlMiddleware(BaseMiddleware):
             chat_type = chat.type if chat else None
             cb_data = event.data or ""
 
-            # Always let request and approval buttons through
-            if cb_data.startswith("req_access:") or cb_data.startswith("allow_user_btn:") or cb_data.startswith("deny_user_btn:"):
-                return await handler(event, data)
-
-            # Strict DM (ЛС) check for private chats
+            # Strict silent DM (ЛС) check for private chats: unauthorized users get ZERO response
             if chat_type == ChatType.PRIVATE:
                 if user and is_dm_allowed(user):
                     return await handler(event, data)
-                await event.answer(
-                    "🔒 Доступ в ЛС бота закрыт! Используйте бота в группе или запросите доступ у @GermanUstinf.",
-                    show_alert=True
-                )
                 return None
+
+            # Always let request and approval buttons through in non-private chats / for admins
+            if cb_data.startswith("req_access:") or cb_data.startswith("allow_user_btn:") or cb_data.startswith("deny_user_btn:"):
+                return await handler(event, data)
 
             # Group chats: allowed individually OR whole group has /allow all
             if (user and is_user_allowed(user)) or (chat_id and is_group_allowed(chat_id)):
@@ -1034,8 +1084,8 @@ class AccessControlMiddleware(BaseMiddleware):
 
             text = (event.text or event.caption or "").strip()
 
-            # Always let admin auth command through
-            if text.startswith("/admin"):
+            # Let /admin through for admins, or when a password argument is provided (/admin <password>)
+            if text.startswith("/admin") and (is_admin(user) or len(text.split(maxsplit=1)) > 1):
                 return await handler(event, data)
 
             # Check if current group chat has /allow all active
@@ -1047,40 +1097,10 @@ class AccessControlMiddleware(BaseMiddleware):
                 if is_user_allowed(user):
                     return await handler(event, data)
 
-            # Strict DM (ЛС) enforcement: ONLY admins or users explicitly granted via /addls
+            # Strict silent DM (ЛС) enforcement: ONLY admins or /addls users; everyone else gets ZERO response
             if event.chat.type == ChatType.PRIVATE:
                 if is_dm_allowed(user):
                     return await handler(event, data)
-                uid = user.id
-                u_tag = f"@{user.username}" if user.username else user.full_name
-                request_url = (
-                    f"https://t.me/GermanUstinf?text="
-                    f"Здравствуйте!+Прошу+выдать+доступ+к+боту+Poco+AI+в+ЛС.+Мой+ID:+{uid}"
-                )
-                kb = InlineKeyboardMarkup(inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text="📩 Написать @GermanUstinf",
-                            url=request_url
-                        )
-                    ],
-                    [
-                        InlineKeyboardButton(
-                            text="🔔 Запросить доступ в ЛС через бота",
-                            callback_data=f"req_access:{uid}"
-                        )
-                    ]
-                ])
-
-                await event.reply(
-                    f"🔒 <b>Доступ в ЛС бота закрыт</b>\n\n"
-                    f"В личных сообщениях генерация и команды отключены для обычных пользователей.\n"
-                    f"Используйте бота в группе или запросите персональный доступ в ЛС у @GermanUstinf.\n\n"
-                    f"👤 <b>Ваш профиль:</b> {u_tag}\n"
-                    f"🆔 <b>Ваш Telegram ID:</b> <code>{uid}</code>",
-                    reply_markup=kb,
-                    parse_mode="HTML"
-                )
                 return None
 
             if event.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):

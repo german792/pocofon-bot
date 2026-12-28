@@ -3045,9 +3045,9 @@ async def handle_request_access_callback(call: CallbackQuery):
         await call.answer("Пожалуйста, напишите создателю @GermanUstinf!", show_alert=True)
 
 
-@router.message(Command("revoke", "disallow", "deny", "revokeall", "revoke_all"), ~F.photo, ~F.document)
+@router.message(Command("revoke", "disallow", "deny", "revokeall", "revoke_all", "revokeallusers", ignore_case=True, ignore_mention=True), ~F.photo, ~F.document)
 async def handle_revoke_user_command(message: Message, command: CommandObject):
-    """Revoke bot access from a user or whole group."""
+    """Revoke bot access from a user, whole group, or ALL users globally."""
     user = message.from_user
     if not user_access.is_admin(user):
         await message.reply("⛔ Эта команда доступна только администраторам бота (@GermanUstinf).")
@@ -3056,14 +3056,23 @@ async def handle_revoke_user_command(message: Message, command: CommandObject):
     arg = (command.args or "").strip()
     cmd_name = (command.command or "").lower()
 
+    if cmd_name == "revokeallusers" or arg.lower() in ("everyone", "всех", "global", "глобально"):
+        _, reply_msg = user_access.revoke_all_access(include_groups=True)
+        await message.reply(reply_msg, parse_mode="HTML")
+        return
+
     if cmd_name in ("revokeall", "revoke_all") or arg.lower() in ("all", "все", "всем", "group", "группа"):
-        if message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
+        if message.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP) and arg.lower() in ("group", "группа"):
             success, reply_msg = user_access.revoke_group(message.chat.id)
             await message.reply(reply_msg, parse_mode="HTML")
             return
-        else:
-            await message.reply("ℹ️ Команда <code>/revoke all</code> отзывает общий доступ внутри группы.", parse_mode="HTML")
+        if message.chat.type == ChatType.PRIVATE or cmd_name in ("revokeall", "revoke_all"):
+            _, reply_msg = user_access.revoke_all_access(include_groups=True)
+            await message.reply(reply_msg, parse_mode="HTML")
             return
+        success, reply_msg = user_access.revoke_group(message.chat.id)
+        await message.reply(reply_msg, parse_mode="HTML")
+        return
 
     target_user: Optional[User] = None
     if message.reply_to_message and message.reply_to_message.from_user:
@@ -3072,7 +3081,8 @@ async def handle_revoke_user_command(message: Message, command: CommandObject):
     if not arg and not target_user:
         await message.reply(
             "ℹ️ <b>Как закрыть доступ:</b>\n"
-            "• <code>/revoke all</code> — закрыть общий доступ в группе\n"
+            "• <code>/revokeall</code> — отобрать доступ сразу у всех пользователей и групп\n"
+            "• <code>/revoke group</code> — закрыть общий доступ в текущей группе\n"
             "• <code>/revoke @username</code> — закрыть доступ пользователю\n"
             "• <code>/revoke 123456789</code> — по Telegram ID\n"
             "• Ответьте <code>/revoke</code> на сообщение пользователя.",
