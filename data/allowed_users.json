@@ -153,7 +153,8 @@
     "joegoldberg222",
     "zelenka6769",
     "timur74773",
-    "mobcr1337"
+    "mobcr1337",
+    "happywankotost"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -254,7 +255,8 @@
     8835537835,
     8536873594,
     8094256949,
-    8474430392
+    8474430392,
+    7975229358
   ],
   "allowed_groups": {
     "-5444101670": {
@@ -1434,6 +1436,14 @@
       "username": "Mobcr1337",
       "name": "Мопсяра|AI",
       "added_at": 1798451268.0191925,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "happywankotost": {
+      "user_id": 7975229358,
+      "username": "happywankotost",
+      "name": "happywan kotost",
+      "added_at": 1798460799.931707,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
