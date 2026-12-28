@@ -150,7 +150,8 @@
     "vexkir",
     "boap2",
     "/dellsall",
-    "joegoldberg222"
+    "joegoldberg222",
+    "zelenka6769"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -248,7 +249,8 @@
     8649101493,
     7414503346,
     9037419060,
-    8835537835
+    8835537835,
+    8536873594
   ],
   "allowed_groups": {
     "-5444101670": {
@@ -1404,6 +1406,14 @@
       "username": "joegoldberg222",
       "name": "дорртдл ня",
       "added_at": 1798449727.6550937,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "zelenka6769": {
+      "user_id": 8536873594,
+      "username": "Zelenka6769",
+      "name": "Зеленый бизнесмен💸 @Zelenka",
+      "added_at": 1798450292.1243389,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
