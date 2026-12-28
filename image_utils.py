@@ -3,12 +3,40 @@ from typing import Optional, Tuple
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageFont
 
 
+def _sample_edge_color(img: Image.Image) -> Tuple[int, int, int]:
+    """Sample median/average RGB color along the outer corners so padding blends seamlessly."""
+    w, h = img.size
+    pts = [
+        (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
+        (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2),
+    ]
+    samples = []
+    for x, y in pts:
+        try:
+            px = img.getpixel((max(0, min(w - 1, x)), max(0, min(h - 1, y))))
+            if isinstance(px, tuple) and len(px) >= 3:
+                samples.append((int(px[0]), int(px[1]), int(px[2])))
+        except Exception:
+            pass
+    if not samples:
+        return (255, 255, 255)
+    r = sorted(p[0] for p in samples)[len(samples) // 2]
+    g = sorted(p[1] for p in samples)[len(samples) // 2]
+    b = sorted(p[2] for p in samples)[len(samples) // 2]
+    return (r, g, b)
+
+
 def prepare_user_image(image_bytes: bytes, target_ratio: str = "16:9", max_side_limit: int = 1600) -> bytes:
     """
     Prepare user-provided reference image WITHOUT cropping any part of it.
-    Preserves the exact original aspect ratio, composites transparent PNGs onto white,
-    and optimizes resolution/size (<=1600px, JPEG Q=86) for fast multi-ref uploads.
+    - Composites transparent PNGs onto a clean white background.
+    - Pads extreme aspect ratios (< 2:5 or > 5:2) onto a seamless edge-matched canvas
+      so video/image models never reject tall/wide character references.
+    - Ensures dimensions are within [320, max_side_limit] and optimizes JPEG size.
     """
+    MIN_ASPECT = 0.42  # safely above 2:5 (0.40)
+    MAX_ASPECT = 2.38  # safely below 5:2 (2.50)
+
     img = Image.open(io.BytesIO(image_bytes))
     orig_fmt = (img.format or "").upper()
     exif_orient = 1
@@ -20,11 +48,13 @@ def prepare_user_image(image_bytes: bytes, target_ratio: str = "16:9", max_side_
         exif_orient = 1
 
     w, h = img.size
-    # Zero-copy fast path: already clean RGB JPEG within optimal bounds & size
+    aspect = (w / float(h)) if h > 0 else 1.0
+    # Zero-copy fast path: already clean RGB JPEG within safe aspect ratio, bounds & size
     if (
         orig_fmt == "JPEG"
         and img.mode == "RGB"
         and exif_orient == 1
+        and MIN_ASPECT <= aspect <= MAX_ASPECT
         and min(w, h) >= 320
         and max(w, h) <= max_side_limit
         and len(image_bytes) <= 450_000
@@ -43,8 +73,25 @@ def prepare_user_image(image_bytes: bytes, target_ratio: str = "16:9", max_side_
     elif img.mode != "RGB":
         img = img.convert("RGB")
 
+    # Pad extreme tall/wide images into [MIN_ASPECT, MAX_ASPECT] without cropping any content
     w, h = img.size
-    # Ensure minimum dimension >= 320px while keeping exact aspect ratio
+    if w > 0 and h > 0:
+        cur_aspect = w / float(h)
+        if cur_aspect < MIN_ASPECT:
+            new_w = int(round(h * MIN_ASPECT))
+            pad_col = _sample_edge_color(img)
+            canvas = Image.new("RGB", (new_w, h), pad_col)
+            canvas.paste(img, ((new_w - w) // 2, 0))
+            img = canvas
+        elif cur_aspect > MAX_ASPECT:
+            new_h = int(round(w / MAX_ASPECT))
+            pad_col = _sample_edge_color(img)
+            canvas = Image.new("RGB", (w, new_h), pad_col)
+            canvas.paste(img, (0, (new_h - h) // 2))
+            img = canvas
+
+    w, h = img.size
+    # Ensure minimum dimension >= 320px while keeping aspect ratio
     min_side = min(w, h)
     if min_side < 320 and min_side > 0:
         scale = 320.0 / min_side
