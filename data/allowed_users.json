@@ -27,7 +27,8 @@
     "prosto0quzer",
     "zelenka6769",
     "kouue",
-    "mioaip"
+    "mioaip",
+    "l982expirement"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -44,7 +45,8 @@
     7758595064,
     8536873594,
     6773107503,
-    7622735359
+    7622735359,
+    6621100704
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -194,6 +196,14 @@
       "username": "mioaip",
       "name": "Zero",
       "added_at": 1798539140.228193,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "l982expirement": {
+      "user_id": 6621100704,
+      "username": "L982expirement",
+      "name": "Local Milky",
+      "added_at": 1798539889.8653793,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
