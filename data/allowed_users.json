@@ -34,7 +34,8 @@
     "tafonu",
     "jumpooh21k",
     "potyshu",
-    "ggf_123"
+    "ggf_123",
+    "mrminecraftking"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -58,7 +59,8 @@
     8512754514,
     1893508237,
     5935719886,
-    7699247025
+    7699247025,
+    8286111227
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -272,6 +274,14 @@
       "username": "Ggf_123",
       "name": "Морской свин",
       "added_at": 1798566421.8476708,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "mrminecraftking": {
+      "user_id": 8286111227,
+      "username": "MrMinecraftKing",
+      "name": "MrRubinchik",
+      "added_at": 1798566428.461217,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
