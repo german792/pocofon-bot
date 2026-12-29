@@ -22,7 +22,8 @@
     "markizakisak",
     "gg67dr",
     "boap2",
-    "vexkir"
+    "vexkir",
+    "yuer24"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -34,7 +35,8 @@
     5604132539,
     8856446174,
     8835537835,
-    9037419060
+    9037419060,
+    8610821500
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -145,6 +147,14 @@
       "name": "LOM",
       "added_at": 1798527865.7598047,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "yuer24": {
+      "user_id": 8610821500,
+      "username": "Yuer24",
+      "name": "Б3лый|ai",
+      "added_at": 1798530126.7179613,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
