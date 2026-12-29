@@ -17,14 +17,16 @@
     "german_ustinf",
     "lomchik67",
     "jooorb",
-    "mobcr1337"
+    "mobcr1337",
+    "urawim"
   ],
   "allowed_user_ids": [
     7148172629,
     8056255352,
     7602226202,
     8926423387,
-    8474430392
+    8474430392,
+    9226636726
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -87,6 +89,14 @@
       "name": "Мопсяра|AI",
       "added_at": 1798507270.685784,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "urawim": {
+      "user_id": 9226636726,
+      "username": "urawim",
+      "name": "МЯВЛ ИИ",
+      "added_at": 1798508654.650353,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
