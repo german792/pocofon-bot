@@ -16,13 +16,15 @@
     "german792",
     "german_ustinf",
     "lomchik67",
-    "jooorb"
+    "jooorb",
+    "mobcr1337"
   ],
   "allowed_user_ids": [
     7148172629,
     8056255352,
     7602226202,
-    8926423387
+    8926423387,
+    8474430392
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -76,6 +78,14 @@
       "username": "Jooorb",
       "name": "Хелайз",
       "added_at": 1798503873.9010873,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "mobcr1337": {
+      "user_id": 8474430392,
+      "username": "Mobcr1337",
+      "name": "Мопсяра|AI",
+      "added_at": 1798507270.685784,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
