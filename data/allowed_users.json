@@ -20,7 +20,8 @@
     "mobcr1337",
     "urawim",
     "markizakisak",
-    "gg67dr"
+    "gg67dr",
+    "boap2"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -30,7 +31,8 @@
     8474430392,
     9226636726,
     5604132539,
-    8856446174
+    8856446174,
+    8835537835
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -117,6 +119,14 @@
       "name": "Tung tung sahur",
       "added_at": 1798522514.3668196,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "boap2": {
+      "user_id": 8835537835,
+      "username": "BoaP2",
+      "name": "Boa",
+      "added_at": 1798523356.2329235,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
