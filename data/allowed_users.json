@@ -26,7 +26,8 @@
     "yuer24",
     "prosto0quzer",
     "zelenka6769",
-    "kouue"
+    "kouue",
+    "mioaip"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -42,7 +43,8 @@
     8610821500,
     7758595064,
     8536873594,
-    6773107503
+    6773107503,
+    7622735359
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -184,6 +186,14 @@
       "username": "Kouue",
       "name": "Flork",
       "added_at": 1798534772.7235513,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "mioaip": {
+      "user_id": 7622735359,
+      "username": "mioaip",
+      "name": "Zero",
+      "added_at": 1798539140.228193,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
