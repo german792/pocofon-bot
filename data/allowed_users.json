@@ -19,7 +19,8 @@
     "jooorb",
     "mobcr1337",
     "urawim",
-    "markizakisak"
+    "markizakisak",
+    "gg67dr"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -28,7 +29,8 @@
     8926423387,
     8474430392,
     9226636726,
-    5604132539
+    5604132539,
+    8856446174
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -107,6 +109,14 @@
       "name": "Маркиза киса🐈‍⬛🌝",
       "added_at": 1798511157.6695118,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "gg67dr": {
+      "user_id": 8856446174,
+      "username": "GG67dr",
+      "name": "Tung tung sahur",
+      "added_at": 1798522514.3668196,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
