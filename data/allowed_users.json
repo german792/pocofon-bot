@@ -33,7 +33,8 @@
     "idk_im_chill",
     "tafonu",
     "jumpooh21k",
-    "potyshu"
+    "potyshu",
+    "ggf_123"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -56,7 +57,8 @@
     8614961056,
     8512754514,
     1893508237,
-    5935719886
+    5935719886,
+    7699247025
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -262,6 +264,14 @@
       "username": "potyshu",
       "name": "𝕰𝖏 𝕿𝖔𝖑𝖘𝖙𝖎 #HOI4",
       "added_at": 1798566407.6223671,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "ggf_123": {
+      "user_id": 7699247025,
+      "username": "Ggf_123",
+      "name": "Морской свин",
+      "added_at": 1798566421.8476708,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
