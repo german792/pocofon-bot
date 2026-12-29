@@ -30,7 +30,8 @@
     "mioaip",
     "l982expirement",
     "pebzyn",
-    "idk_im_chill"
+    "idk_im_chill",
+    "tafonu"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -49,7 +50,8 @@
     6773107503,
     7622735359,
     6621100704,
-    8548769968
+    8548769968,
+    8614961056
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -223,6 +225,14 @@
       "username": "idk_im_chill",
       "name": "Lamenter",
       "added_at": 1798548982.0083313,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "tafonu": {
+      "user_id": 8614961056,
+      "username": "Tafonu",
+      "name": "GB27",
+      "added_at": 1798550339.747072,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
