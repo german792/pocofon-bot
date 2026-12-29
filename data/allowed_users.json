@@ -23,7 +23,8 @@
     "gg67dr",
     "boap2",
     "vexkir",
-    "yuer24"
+    "yuer24",
+    "prosto0quzer"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -36,7 +37,8 @@
     8856446174,
     8835537835,
     9037419060,
-    8610821500
+    8610821500,
+    7758595064
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -154,6 +156,14 @@
       "username": "Yuer24",
       "name": "Б3лый|ai",
       "added_at": 1798530126.7179613,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "prosto0quzer": {
+      "user_id": 7758595064,
+      "username": "prosto0Quzer",
+      "name": "lokoi Снович",
+      "added_at": 1798531466.1952715,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
