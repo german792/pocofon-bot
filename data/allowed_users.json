@@ -21,7 +21,8 @@
     "urawim",
     "markizakisak",
     "gg67dr",
-    "boap2"
+    "boap2",
+    "vexkir"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -32,7 +33,8 @@
     9226636726,
     5604132539,
     8856446174,
-    8835537835
+    8835537835,
+    9037419060
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -126,6 +128,14 @@
       "username": "BoaP2",
       "name": "Boa",
       "added_at": 1798523356.2329235,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "vexkir": {
+      "user_id": 9037419060,
+      "username": "vexkir",
+      "name": "D",
+      "added_at": 1798524620.2392879,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
