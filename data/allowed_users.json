@@ -24,7 +24,8 @@
     "boap2",
     "vexkir",
     "yuer24",
-    "prosto0quzer"
+    "prosto0quzer",
+    "zelenka6769"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -38,7 +39,8 @@
     8835537835,
     9037419060,
     8610821500,
-    7758595064
+    7758595064,
+    8536873594
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -165,6 +167,14 @@
       "name": "lokoi Снович",
       "added_at": 1798531466.1952715,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "zelenka6769": {
+      "user_id": 8536873594,
+      "username": "Zelenka6769",
+      "name": "Зеленый бизнесмен💸 @Zelenka",
+      "added_at": 1798533615.7803621,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
