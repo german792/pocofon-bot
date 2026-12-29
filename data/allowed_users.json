@@ -29,7 +29,8 @@
     "kouue",
     "mioaip",
     "l982expirement",
-    "pebzyn"
+    "pebzyn",
+    "idk_im_chill"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -214,6 +215,14 @@
       "username": "pebzyn",
       "name": "Maksim",
       "added_at": 1798547959.8405852,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "idk_im_chill": {
+      "user_id": 7602226202,
+      "username": "idk_im_chill",
+      "name": "Lamenter",
+      "added_at": 1798548982.0083313,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
