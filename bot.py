@@ -85,6 +85,7 @@ from alteredreality_client import AlteredRealityClient
 from begin_client import BeginStudioClient
 from nereo_client import NereoClient
 from sevenart_client import SevenArtClient
+from vigoo_client import VigooClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -2201,8 +2202,8 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
         queue.uvera_client.update_tokens(access_token=first_tok)
         label = "Uvera (access_token)"
     else:
-        queue.loremotion_client.token = first_tok
-        label = "LoreMotion"
+        queue.vigoo_client.update_token(first_tok)
+        label = "API Session Token"
     await message.reply(f"{ce('check', '✅')} <b>Токен сессии ({label}) успешно обновлён!</b>", parse_mode="HTML")
 
 
@@ -7266,6 +7267,7 @@ async def main():
     begin_client = BeginStudioClient()
     nereo_client = NereoClient()
     sevenart_client = SevenArtClient()
+    vigoo_client = VigooClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7280,6 +7282,7 @@ async def main():
         begin_client=begin_client,
         nereo_client=nereo_client,
         sevenart_client=sevenart_client,
+        vigoo_client=vigoo_client,
     )
 
     dp["queue"] = queue

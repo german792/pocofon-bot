@@ -31,6 +31,7 @@ from alteredreality_client import AlteredRealityClient
 from begin_client import BeginStudioClient
 from nereo_client import NereoClient
 from sevenart_client import SevenArtClient
+from vigoo_client import VigooClient
 from config import (
     MODELS,
     BASE_DIR,
@@ -49,6 +50,7 @@ from watermark_utils import (
     extract_frame_from_video,
     extract_audio_from_video,
     remove_source_tv_watermark,
+    trim_video_outro,
 )
 
 logger = logging.getLogger(__name__)
@@ -233,6 +235,7 @@ class GenerationQueue:
         begin_client: Optional[BeginStudioClient] = None,
         nereo_client: Optional[NereoClient] = None,
         sevenart_client: Optional[SevenArtClient] = None,
+        vigoo_client: Optional[VigooClient] = None,
     ):
         self.bot = bot
         self.loremotion_client = loremotion_client or LoreMotionClient()
@@ -247,6 +250,7 @@ class GenerationQueue:
         self.begin_client = begin_client or BeginStudioClient()
         self.nereo_client = nereo_client or NereoClient()
         self.sevenart_client = sevenart_client or SevenArtClient()
+        self.vigoo_client = vigoo_client or VigooClient()
         self.api_client = api_client
         self.v2_client = v2_client
         self.grok_client = grok_client
@@ -375,7 +379,7 @@ class GenerationQueue:
         user_line = f"{ce('astro', '👤')} {job.user_name}\n" if job.user_name else ""
 
         chips = []
-        if backend in ("promptwise_image", "davinci_image", "qwen_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image"):
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image", "vigoo_image"):
             res_part = f"{job.resolution} · " if job.resolution and model_info.get("resolutions") else ""
             chips.append(f"{res_part}{job.ratio}")
         elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music"):
@@ -418,7 +422,7 @@ class GenerationQueue:
                 daily_limits.refund_video(job.user_id)
             logger.error(f"Error processing job for user {job.user_id}: {e}", exc_info=True)
             err_safe = re.sub(
-                r"\b(SevenArtClient|NereoClient|BeginStudioClient|SeeleClient|AlteredRealityClient|RHStudioClient|YesAndClient|UveraClient|TrycenaClient|7art|genescape|nereo|beginstudio|seeles|alteredreality|yesand|uvera)\b",
+                r"\b(VigooClient|SevenArtClient|NereoClient|BeginStudioClient|SeeleClient|AlteredRealityClient|RHStudioClient|YesAndClient|UveraClient|TrycenaClient|vigoo|7art|genescape|nereo|beginstudio|seeles|alteredreality|yesand|uvera)\b",
                 "сервер",
                 str(e),
                 flags=re.IGNORECASE,
@@ -469,7 +473,7 @@ class GenerationQueue:
         user_line = f"{ce('astro', '👤')} {job.user_name}\n" if job.user_name else ""
 
         chips = []
-        if backend in ("promptwise_image", "davinci_image", "qwen_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image"):
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image", "vigoo_image"):
             head = f"{ce('nova', '🖼')} <b>{model_name}</b> · создаю изображение"
             res_part = f"{job.resolution} · " if job.resolution and model_info.get("resolutions") else ""
             chips.append(f"{res_part}{job.ratio}")
@@ -522,6 +526,8 @@ class GenerationQueue:
         )
 
     def _get_client_for_backend(self, backend: str):
+        if backend in ("vigoo_video", "vigoo_image"):
+            return self.vigoo_client
         if backend in ("sevenart_video", "sevenart_image", "sevenart_music"):
             return self.sevenart_client
         if backend in ("nereo_video", "nereo_image", "nereo_music"):
@@ -740,7 +746,7 @@ class GenerationQueue:
             return
 
         # --- BRANCH 1: IMAGE GENERATION ---
-        if backend in ("promptwise_image", "davinci_image", "qwen_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image"):
+        if backend in ("promptwise_image", "davinci_image", "qwen_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image", "vigoo_image"):
             ts = int(asyncio.get_event_loop().time())
             temp_file = VIDEOS_DIR / f"{job.model_key}_{job.user_id}_{ts}.png"
             raw_file = VIDEOS_DIR / f"raw_{job.model_key}_{job.user_id}_{ts}.png"
@@ -984,6 +990,31 @@ class GenerationQueue:
             raw_file.write_bytes(video_bytes)
             logger.info(f"Saved raw video to {raw_file} ({len(video_bytes)} bytes)")
 
+            # Trim trailing ~3s watermark/outro splash on vigoo_video before applying our POCO AI watermark
+            if backend == "vigoo_video":
+                await self._update_status(
+                    job,
+                    self._format_progress_message(
+                        job,
+                        pct=99,
+                        elapsed=total_elapsed,
+                        stage="Вырезаю заставку в конце видео..."
+                    )
+                )
+                trimmed_file = VIDEOS_DIR / f"trim_{job.model_key}_{job.user_id}_{ts}.mp4"
+                try:
+                    if await trim_video_outro(
+                        raw_file,
+                        trimmed_file,
+                        requested_duration=int(job.duration or 0),
+                        outro_seconds=3.15,
+                    ):
+                        raw_file.unlink(missing_ok=True)
+                        raw_file = trimmed_file
+                except Exception as trim_err:
+                    logger.warning(f"Outro trim skipped: {trim_err}")
+                    trimmed_file.unlink(missing_ok=True)
+
             # Strip source top-right TV badge on workspace-generated videos before applying our watermark
             if backend == "seele_video" and not job.ref_video and (model_info.get("workspace_only") or int(job.duration or 0) > 15):
                 await self._update_status(
@@ -1150,7 +1181,79 @@ class GenerationQueue:
         all_refs = job.get_all_ref_images()
 
         try:
-            if backend == "sevenart_video":
+            if backend == "vigoo_video":
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _vg_v_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                valid_refs = [b for b in all_refs if b]
+                if len(valid_refs) >= 3:
+                    await _vg_v_status(f"Подготавливаю референсы ({len(valid_refs)})...")
+                prepared_refs = (
+                    list(
+                        await asyncio.gather(
+                            *(asyncio.to_thread(image_utils.prepare_user_image, b, job.ratio or "9:16") for b in valid_refs)
+                        )
+                    )
+                    if valid_refs
+                    else []
+                )
+
+                ref_vid = job.ref_video if model_info.get("video_ref") else None
+                aud_b = job.audio_bytes if model_info.get("audio_ref") else None
+
+                task_id = await self.vigoo_client.create_video_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration > 0 else int(model_info.get("default_duration") or 5),
+                    resolution=job.resolution or str(model_info.get("default_resolution") or "720p"),
+                    ratio=job.ratio or str(model_info.get("default_ratio") or "9:16"),
+                    generate_audio=job.generate_audio,
+                    ref_images=prepared_refs,
+                    ref_video=ref_vid,
+                    audio_bytes=aud_b,
+                    ref_mode=job.ref_mode,
+                    status_cb=_vg_v_status,
+                )
+
+            elif backend == "vigoo_image":
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _vg_i_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=8, elapsed=el, stage=stage_text),
+                    )
+
+                valid_refs = [b for b in all_refs if b]
+                if len(valid_refs) >= 3:
+                    await _vg_i_status(f"Подготавливаю референсы ({len(valid_refs)})...")
+                prepared_refs = (
+                    list(
+                        await asyncio.gather(
+                            *(asyncio.to_thread(image_utils.prepare_user_image, b, job.ratio or "1:1") for b in valid_refs)
+                        )
+                    )
+                    if valid_refs
+                    else []
+                )
+
+                task_id = await self.vigoo_client.create_image_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    ratio=job.ratio or str(model_info.get("default_ratio") or "1:1"),
+                    resolution=job.resolution or str(model_info.get("default_resolution") or "2K"),
+                    ref_images=prepared_refs,
+                    status_cb=_vg_i_status,
+                )
+
+            elif backend == "sevenart_video":
                 submit_start = asyncio.get_event_loop().time()
 
                 async def _sa_v_status(stage_text: str) -> None:
@@ -1954,7 +2057,7 @@ class GenerationQueue:
                 "promptwise_image", "promptwise_voice", "promptwise_audio",
                 "grok", "minimax", "qwen_image", "davinci_image", "davinci_voice", "davinci_music",
                 "yesand_image", "seele_image", "begin_image", "nereo_image", "nereo_music",
-                "sevenart_image", "sevenart_music",
+                "sevenart_image", "sevenart_music", "vigoo_image",
             )
             else 5
         )
@@ -1980,7 +2083,7 @@ class GenerationQueue:
             logger.info(f"Task {task_id} status: {status} ({elapsed}s)")
 
             if status in ("succeeded", "completed", "done"):
-                if backend in ("promptwise_image", "qwen_image", "davinci_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image"):
+                if backend in ("promptwise_image", "qwen_image", "davinci_image", "loremotion_image", "gencpu_image", "ark_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image", "vigoo_image"):
                     media_url = (
                         task_info.get("imageUrl")
                         or task_info.get("image_url")
@@ -2199,7 +2302,7 @@ class GenerationQueue:
                 break
 
             if poll_count == 1 or poll_count % 2 == 0:
-                if backend in ("promptwise_image", "qwen_image", "davinci_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image"):
+                if backend in ("promptwise_image", "qwen_image", "davinci_image", "yesand_image", "seele_image", "begin_image", "nereo_image", "sevenart_image", "vigoo_image"):
                     pct = min(95, max(15, elapsed * 4))
                     stage = task_info.get("stage", f"Генерация изображения ({model_info['name']})...")
                 elif backend == "seele_3d":

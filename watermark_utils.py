@@ -1421,3 +1421,55 @@ async def remove_source_tv_watermark(input_path: Path, output_path: Path) -> boo
     output_path.unlink(missing_ok=True)
     return False
 
+
+async def trim_video_outro(
+    input_path: Path,
+    output_path: Path,
+    requested_duration: int = 0,
+    outro_seconds: float = 3.15,
+) -> bool:
+    """Trim the trailing watermark/outro splash (~3s) from generated videos with frame accuracy."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(input_path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=12.0)
+        actual_dur = float(stdout.decode("utf-8", "ignore").strip().splitlines()[0])
+    except Exception as e:
+        logger.warning(f"trim_video_outro ffprobe failed: {e}")
+        return False
+
+    if actual_dur <= outro_seconds + 0.5:
+        return False
+
+    if requested_duration and requested_duration > 0 and actual_dur >= float(requested_duration) + 2.2:
+        cut_dur = min(actual_dur - outro_seconds, float(requested_duration))
+    else:
+        cut_dur = max(1.5, actual_dur - outro_seconds)
+
+    if cut_dur <= 1.0 or cut_dur >= actual_dur - 0.2:
+        return False
+
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-i", str(input_path),
+        "-t", f"{cut_dur:.3f}",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart",
+        str(output_path),
+    ]
+    rc, err = await _run_ffmpeg_command(cmd, timeout=180.0)
+    if rc == 0 and output_path.exists() and output_path.stat().st_size > 1000:
+        logger.info(f"Trimmed outro splash: {actual_dur:.2f}s -> {cut_dur:.2f}s")
+        return True
+    logger.warning(f"trim_video_outro failed (rc={rc}): {err[:200]}")
+    output_path.unlink(missing_ok=True)
+    return False
+
+
