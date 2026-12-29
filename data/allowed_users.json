@@ -18,7 +18,8 @@
     "lomchik67",
     "jooorb",
     "mobcr1337",
-    "urawim"
+    "urawim",
+    "markizakisak"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -26,7 +27,8 @@
     7602226202,
     8926423387,
     8474430392,
-    9226636726
+    9226636726,
+    5604132539
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -97,6 +99,14 @@
       "name": "МЯВЛ ИИ",
       "added_at": 1798508654.650353,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "markizakisak": {
+      "user_id": 5604132539,
+      "username": "Markizakisak",
+      "name": "Маркиза киса🐈‍⬛🌝",
+      "added_at": 1798511157.6695118,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
