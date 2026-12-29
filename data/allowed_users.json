@@ -31,7 +31,8 @@
     "l982expirement",
     "pebzyn",
     "idk_im_chill",
-    "tafonu"
+    "tafonu",
+    "jumpooh21k"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -52,7 +53,8 @@
     6621100704,
     8548769968,
     8614961056,
-    8512754514
+    8512754514,
+    1893508237
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -242,6 +244,14 @@
       "username": "",
       "name": "Kent apka",
       "added_at": 1798554880.8463175,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "jumpooh21k": {
+      "user_id": 1893508237,
+      "username": "Jumpooh21k",
+      "name": "67 JUMPER21K",
+      "added_at": 1798563581.120809,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
