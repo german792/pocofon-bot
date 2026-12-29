@@ -15,11 +15,14 @@
     "germanustinf",
     "german792",
     "german_ustinf",
-    "lomchik67"
+    "lomchik67",
+    "jooorb"
   ],
   "allowed_user_ids": [
     7148172629,
-    8056255352
+    8056255352,
+    7602226202,
+    8926423387
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -48,16 +51,32 @@
       "user_id": 7148172629,
       "username": "",
       "name": "User 7148172629",
-      "added_at": 1798502233.9305937,
-      "added_by": "group_admin_-1003964049478",
+      "added_at": 1798502238.5780709,
+      "added_by": "group_admin_-1004328649380",
       "role": "user"
     },
     "8056255352": {
       "user_id": 8056255352,
       "username": "",
       "name": "User 8056255352",
-      "added_at": 1798502233.931393,
-      "added_by": "group_admin_-1003964049478",
+      "added_at": 1798502238.5772066,
+      "added_by": "group_admin_-1004328649380",
+      "role": "user"
+    },
+    "7602226202": {
+      "user_id": 7602226202,
+      "username": "",
+      "name": "User 7602226202",
+      "added_at": 1798502238.5786161,
+      "added_by": "group_admin_-1004328649380",
+      "role": "user"
+    },
+    "jooorb": {
+      "user_id": 8926423387,
+      "username": "Jooorb",
+      "name": "Хелайз",
+      "added_at": 1798503873.9010873,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
