@@ -32,7 +32,8 @@
     "pebzyn",
     "idk_im_chill",
     "tafonu",
-    "jumpooh21k"
+    "jumpooh21k",
+    "potyshu"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -54,7 +55,8 @@
     8548769968,
     8614961056,
     8512754514,
-    1893508237
+    1893508237,
+    5935719886
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -253,6 +255,14 @@
       "name": "67 JUMPER21K",
       "added_at": 1798563581.120809,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "potyshu": {
+      "user_id": 5935719886,
+      "username": "potyshu",
+      "name": "𝕰𝖏 𝕿𝖔𝖑𝖘𝖙𝖎 #HOI4",
+      "added_at": 1798566407.6223671,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
