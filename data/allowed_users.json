@@ -25,7 +25,8 @@
     "vexkir",
     "yuer24",
     "prosto0quzer",
-    "zelenka6769"
+    "zelenka6769",
+    "kouue"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -40,7 +41,8 @@
     9037419060,
     8610821500,
     7758595064,
-    8536873594
+    8536873594,
+    6773107503
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -175,6 +177,14 @@
       "name": "Зеленый бизнесмен💸 @Zelenka",
       "added_at": 1798533615.7803621,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "kouue": {
+      "user_id": 6773107503,
+      "username": "Kouue",
+      "name": "Flork",
+      "added_at": 1798534772.7235513,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
