@@ -35,7 +35,8 @@
     "jumpooh21k",
     "potyshu",
     "ggf_123",
-    "mrminecraftking"
+    "mrminecraftking",
+    "tukhgf"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -60,7 +61,8 @@
     1893508237,
     5935719886,
     7699247025,
-    8286111227
+    8286111227,
+    5735262401
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -283,6 +285,14 @@
       "name": "MrRubinchik",
       "added_at": 1798566428.461217,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "tukhgf": {
+      "user_id": 5735262401,
+      "username": "TUKHGF",
+      "name": "Firty",
+      "added_at": 1798624525.0095944,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
