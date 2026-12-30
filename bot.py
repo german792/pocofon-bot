@@ -86,6 +86,7 @@ from begin_client import BeginStudioClient
 from nereo_client import NereoClient
 from sevenart_client import SevenArtClient
 from vigoo_client import VigooClient
+from digen_client import DigenClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -587,6 +588,14 @@ def build_voice_settings_keyboard(draft: Dict[str, Any], owner_id: int) -> Inlin
                 row = []
         if row:
             rows.append(row)
+
+    if minfo.get("audio_ref"):
+        aud_btn = (
+            cbtn("Удалить аудио", callback_data=f"rclearaudio:{owner_id}", icon_key="ban", fallback_emoji="🗑", style="danger")
+            if draft.get("audio_bytes")
+            else cbtn("+ Аудио (пример голоса)", callback_data=f"audio_hint:{owner_id}", icon_key="mega", fallback_emoji="🎵", style="primary")
+        )
+        rows.append([aud_btn])
 
     ready = bool(voice_text_of(draft))
     cost = calculate_credit_cost(cur_model, 0, "")
@@ -2202,6 +2211,7 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
         queue.uvera_client.update_tokens(access_token=first_tok)
         label = "Uvera (access_token)"
     else:
+        queue.digen_client.update_token(first_tok)
         queue.vigoo_client.update_token(first_tok)
         label = "API Session Token"
     await message.reply(f"{ce('check', '✅')} <b>Токен сессии ({label}) успешно обновлён!</b>", parse_mode="HTML")
@@ -7268,6 +7278,7 @@ async def main():
     nereo_client = NereoClient()
     sevenart_client = SevenArtClient()
     vigoo_client = VigooClient()
+    digen_client = DigenClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7283,6 +7294,7 @@ async def main():
         nereo_client=nereo_client,
         sevenart_client=sevenart_client,
         vigoo_client=vigoo_client,
+        digen_client=digen_client,
     )
 
     dp["queue"] = queue

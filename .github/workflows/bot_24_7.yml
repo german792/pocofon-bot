@@ -67,6 +67,8 @@ jobs:
           SEVENART_EMAIL: ${{ secrets.SEVENART_EMAIL }}
           SEVENART_PASSWORD: ${{ secrets.SEVENART_PASSWORD }}
           VIGOO_TOKEN: ${{ secrets.VIGOO_TOKEN }}
+          DIGEN_TOKEN: ${{ secrets.DIGEN_TOKEN }}
+          DIGEN_API_BASE: ${{ secrets.DIGEN_API_BASE }}
           YESAND_ACCESS_TOKEN: ${{ secrets.YESAND_ACCESS_TOKEN }}
           YESAND_REFRESH_TOKEN: ${{ secrets.YESAND_REFRESH_TOKEN }}
           YESAND_PROJECT_ID: ${{ secrets.YESAND_PROJECT_ID }}
