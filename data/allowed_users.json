@@ -36,7 +36,8 @@
     "potyshu",
     "ggf_123",
     "mrminecraftking",
-    "tukhgf"
+    "tukhgf",
+    "gndooosh"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -62,7 +63,8 @@
     5935719886,
     7699247025,
     8286111227,
-    5735262401
+    5735262401,
+    6394551180
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -293,6 +295,14 @@
       "name": "Firty",
       "added_at": 1798624525.0095944,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "gndooosh": {
+      "user_id": 6394551180,
+      "username": "Gndooosh",
+      "name": "Ракаю",
+      "added_at": 1798649265.9189541,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
