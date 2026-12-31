@@ -44,7 +44,8 @@
     "elpatrongoldaaa",
     "legig",
     "mrrub1nchik",
-    "pepe_support_proxy2027"
+    "pepe_support_proxy2027",
+    "kwindaaa"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -77,7 +78,8 @@
     8144849875,
     8961334800,
     5634161087,
-    8143049500
+    8143049500,
+    6973764340
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -372,6 +374,14 @@
       "name": "Pepe proxy support @starstg77_bot",
       "added_at": 1798756929.224013,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "kwindaaa": {
+      "user_id": 6973764340,
+      "username": "kwindaaa",
+      "name": "Cookie",
+      "added_at": 1798757646.0991094,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
