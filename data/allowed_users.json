@@ -37,7 +37,8 @@
     "ggf_123",
     "mrminecraftking",
     "tukhgf",
-    "gndooosh"
+    "gndooosh",
+    "ydkalarp"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -64,7 +65,8 @@
     7699247025,
     8286111227,
     5735262401,
-    6394551180
+    6394551180,
+    8979341868
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -302,6 +304,14 @@
       "username": "Gndooosh",
       "name": "Ракаю",
       "added_at": 1798649265.9189541,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "ydkalarp": {
+      "user_id": 8979341868,
+      "username": "YdkaLarp",
+      "name": "Txt27474",
+      "added_at": 1798702416.8102446,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
