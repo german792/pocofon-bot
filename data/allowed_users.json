@@ -38,7 +38,8 @@
     "mrminecraftking",
     "tukhgf",
     "gndooosh",
-    "ydkalarp"
+    "ydkalarp",
+    "sjisidek"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -66,7 +67,8 @@
     8286111227,
     5735262401,
     6394551180,
-    8979341868
+    8979341868,
+    6856937972
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -312,6 +314,14 @@
       "username": "YdkaLarp",
       "name": "Txt27474",
       "added_at": 1798702416.8102446,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "sjisidek": {
+      "user_id": 6856937972,
+      "username": "sjisidek",
+      "name": "Андрей",
+      "added_at": 1798703140.0878901,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
