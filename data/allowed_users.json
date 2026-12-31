@@ -40,7 +40,8 @@
     "gndooosh",
     "ydkalarp",
     "sjisidek",
-    "bububaybay"
+    "bububaybay",
+    "elpatrongoldaaa"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -70,7 +71,8 @@
     6394551180,
     8979341868,
     6856937972,
-    8144849875
+    8144849875,
+    8961334800
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -332,6 +334,14 @@
       "username": "BUBUBAYBAY",
       "name": "…",
       "added_at": 1798716106.088628,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "elpatrongoldaaa": {
+      "user_id": 8961334800,
+      "username": "elpatrongoldaaa",
+      "name": "zentryx",
+      "added_at": 1798729269.3125656,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
