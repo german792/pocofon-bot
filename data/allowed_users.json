@@ -43,7 +43,8 @@
     "bububaybay",
     "elpatrongoldaaa",
     "legig",
-    "mrrub1nchik"
+    "mrrub1nchik",
+    "pepe_support_proxy2027"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -75,7 +76,8 @@
     6856937972,
     8144849875,
     8961334800,
-    5634161087
+    5634161087,
+    8143049500
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -362,6 +364,14 @@
       "name": "MrRubinchik",
       "added_at": 1798751101.7951417,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "pepe_support_proxy2027": {
+      "user_id": 8143049500,
+      "username": "Pepe_support_proxy2027",
+      "name": "Pepe proxy support @starstg77_bot",
+      "added_at": 1798756929.224013,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
