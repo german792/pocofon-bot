@@ -42,7 +42,8 @@
     "sjisidek",
     "bububaybay",
     "elpatrongoldaaa",
-    "legig"
+    "legig",
+    "mrrub1nchik"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -352,6 +353,14 @@
       "username": "legig",
       "name": "neris",
       "added_at": 1798734676.611448,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "mrrub1nchik": {
+      "user_id": 8286111227,
+      "username": "MrRub1nchik",
+      "name": "MrRubinchik",
+      "added_at": 1798751101.7951417,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
