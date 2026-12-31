@@ -41,7 +41,8 @@
     "ydkalarp",
     "sjisidek",
     "bububaybay",
-    "elpatrongoldaaa"
+    "elpatrongoldaaa",
+    "legig"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -72,7 +73,8 @@
     8979341868,
     6856937972,
     8144849875,
-    8961334800
+    8961334800,
+    5634161087
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -343,6 +345,14 @@
       "name": "zentryx",
       "added_at": 1798729269.3125656,
       "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "legig": {
+      "user_id": 5634161087,
+      "username": "legig",
+      "name": "neris",
+      "added_at": 1798734676.611448,
+      "added_by": "group_-1004328649380",
       "role": "user"
     }
   },
