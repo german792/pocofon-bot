@@ -60,7 +60,8 @@
     "1893508237": "sora",
     "5021387380": "poco",
     "8979341868": "poco",
-    "9037419060": "poco"
+    "9037419060": "poco",
+    "8143049500": "none"
   },
   "user_badge": {
     "7842728681": false,
@@ -113,13 +114,15 @@
     "6621100704": false,
     "8536873594": false,
     "8474430392": false,
-    "8094256949": true
+    "8094256949": true,
+    "8143049500": true
   },
   "no_wm_user_ids": [
     "8056255352",
     "7622735359",
     "8926423387",
-    "8286111227"
+    "8286111227",
+    "8143049500"
   ],
   "no_wm_usernames": [
     "hakerrr_228",
@@ -128,7 +131,5 @@
     "superminecraftorg",
     "pepe_support_proxy2027"
   ],
-  "no_wm_pending_usernames": [
-    "pepe_support_proxy2027"
-  ]
+  "no_wm_pending_usernames": []
 }
