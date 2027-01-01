@@ -48,7 +48,8 @@
     "kwindaaa",
     "puluhu",
     "qwertzxp",
-    "yasinsholaviieben"
+    "yasinsholaviieben",
+    "demaai33"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -85,7 +86,8 @@
     6973764340,
     8370764855,
     5355053080,
-    8240079379
+    8240079379,
+    8177720496
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -412,6 +414,14 @@
       "name": "Какой то даун",
       "added_at": 1798825665.6330423,
       "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "demaai33": {
+      "user_id": 8177720496,
+      "username": "Demaai33",
+      "name": "Dema|ai",
+      "added_at": 1798830202.1264095,
+      "added_by": "group_-1003964049478",
       "role": "user"
     }
   },
