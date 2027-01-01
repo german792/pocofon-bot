@@ -46,7 +46,8 @@
     "mrrub1nchik",
     "pepe_support_proxy2027",
     "kwindaaa",
-    "puluhu"
+    "puluhu",
+    "qwertzxp"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -81,7 +82,8 @@
     5634161087,
     8143049500,
     6973764340,
-    8370764855
+    8370764855,
+    5355053080
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -391,6 +393,14 @@
       "username": "puluhu",
       "name": "puluhu",
       "added_at": 1798815135.4096572,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "qwertzxp": {
+      "user_id": 5355053080,
+      "username": "qwertzxp",
+      "name": "Максим Шик",
+      "added_at": 1798817695.7013662,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
