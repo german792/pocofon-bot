@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 # Show the user's @username badge next to the watermark (disabled: only the POCO AI watermark is shown)
 SHOW_USERNAME_BADGE = False
 
-# Exact duration of one full appear -> hold -> disappear cycle in all watermark webms (125 frames @ 25fps = 5.0s)
-WEBM_CYCLE_SEC = 5.0
+# Exact duration of one full appear -> hold -> disappear cycle in Watermark.webm (117 frames @ 30fps = 3.9s)
+WEBM_CYCLE_SEC = 3.9
 
 DEFAULT_WATERMARK_ID = "poco"
 NO_WATERMARK_ID = "none"
@@ -49,9 +49,9 @@ WATERMARK_PRESETS: Dict[str, Dict[str, Any]] = {
         "id": "poco",
         "label": "🎄 Наша (POCO AI)",
         "short": "POCO AI",
-        "desc": "Новогодний POCO с шапкой и гирляндой + зелёная сетка",
-        "width_scale": 1.0,
-        "still_ss": "3.0",
+        "desc": "Новогодний POCO AI с шапкой, гирляндой и снегом",
+        "width_scale": 1.35,
+        "still_ss": "1.95",
         "candidates": [
             "Watermark.webm",
             "watermark.webm",
