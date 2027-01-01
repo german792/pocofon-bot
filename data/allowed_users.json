@@ -50,7 +50,8 @@
     "qwertzxp",
     "yasinsholaviieben",
     "demaai33",
-    "artem_kotelok"
+    "artem_kotelok",
+    "dofinini"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -89,7 +90,8 @@
     5355053080,
     8240079379,
     8177720496,
-    8439618852
+    8439618852,
+    6338680334
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -431,6 +433,14 @@
       "username": "Artem_kotelok",
       "name": "Дружок/создатель Gwe ai",
       "added_at": 1798834346.5553458,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "dofinini": {
+      "user_id": 6338680334,
+      "username": "dofinini",
+      "name": "𝐝𝐨𝐟𝐢𝐧𝐢𝐧",
+      "added_at": 1798834387.9035485,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
