@@ -508,6 +508,105 @@ class FlyUClient:
         api_id = str(model_info.get("api_id") or "seedance2.5")
         prompt_clean = (prompt or "").strip() or "Cinematic smooth motion, high quality"
         raw_imgs = [b for b in (ref_images or []) if b]
+        flyu_tool = str(model_info.get("flyu_tool") or "")
+
+        # --- SPECIALIZED TOOL 1: AI AVATAR (Kling Avatar / OmniHuman 1.5) ---
+        if flyu_tool == "avatar":
+            if not raw_imgs or not audio_bytes:
+                raise RuntimeError(f"Для {model_info.get('name', 'AI Avatar')} прикрепите фото персонажа и аудиодорожку.")
+            if status_cb:
+                await status_cb("Загружаю фото и аудио для аватара...")
+            mp3_b, _ = await asyncio.to_thread(_prepare_audio_ref_sync, audio_bytes, 60.0)
+            (_, img_uid), (_, aud_uid) = await asyncio.gather(
+                self.upload_media(raw_imgs[0], "avatar.jpg", _detect_image_mime(raw_imgs[0])[0], "image"),
+                self.upload_media(mp3_b, "avatar_audio.mp3", "audio/mpeg", "audio"),
+            )
+            res_low = "1080p" if str(resolution or "").lower() == "1080p" else "720p"
+            body = {
+                "model": api_id,
+                "image_upload_id": img_uid,
+                "audio_upload_id": aud_uid,
+                "resolution": res_low,
+                "prompt": prompt_clean[:300],
+            }
+            if status_cb:
+                await status_cb(f"Запускаю {model_info.get('name', 'AI Avatar')}...")
+            res = await self._api_json("POST", "/api/avatar-tasks", body, timeout_sec=60)
+            d = res.get("data") or {}
+            tid = str((d[0] if isinstance(d, list) and d else d).get("id") or "").strip()
+            if not tid:
+                raise RuntimeError("Сервер не вернул ID задачи AI Avatar.")
+            key = f"vid:{tid}"
+            self._task_meta[key] = {"task_type": "GEN_AVATAR"}
+            return key
+
+        # --- SPECIALIZED TOOL 2: LIP SYNC ---
+        if flyu_tool == "lip_sync":
+            if not ref_video or not audio_bytes:
+                raise RuntimeError("Для Lip Sync прикрепите исходное видео и аудиодорожку.")
+            if status_cb:
+                await status_cb("Загружаю видео и аудио для Lip Sync...")
+            (nv, _), (mp3_b, adur) = await asyncio.gather(
+                asyncio.to_thread(_prepare_video_ref_sync, ref_video, 480, 1280, 60.0),
+                asyncio.to_thread(_prepare_audio_ref_sync, audio_bytes, 60.0),
+            )
+            (_, vid_uid), (_, aud_uid) = await asyncio.gather(
+                self.upload_media(nv, "lipsync_vid.mp4", "video/mp4", "video"),
+                self.upload_media(mp3_b, "lipsync_aud.mp3", "audio/mpeg", "audio"),
+            )
+            body = {
+                "model": "lip-sync",
+                "mode": "lite",
+                "video_upload_id": vid_uid,
+                "audio_upload_id": aud_uid,
+                "audio_start_s": 0,
+                "audio_end_s": max(2, int(round(adur))),
+                "video_volume": 40,
+                "audio_volume": 80,
+                "resolution": "720p",
+            }
+            if status_cb:
+                await status_cb("Запускаю Lip Sync...")
+            res = await self._api_json("POST", "/api/lip-sync-tasks", body, timeout_sec=60)
+            d = res.get("data") or {}
+            tid = str((d[0] if isinstance(d, list) and d else d).get("id") or "").strip()
+            if not tid:
+                raise RuntimeError("Сервер не вернул ID задачи Lip Sync.")
+            key = f"vid:{tid}"
+            self._task_meta[key] = {"task_type": "GEN_LIP_SYNC"}
+            return key
+
+        # --- SPECIALIZED TOOL 3: MOTION CONTROL (Kling 3.0 / 2.6) ---
+        if flyu_tool == "motion_control":
+            if not raw_imgs or not ref_video:
+                raise RuntimeError(f"Для {model_info.get('name', 'Motion Control')} прикрепите фото персонажа и видео движения.")
+            if status_cb:
+                await status_cb("Загружаю фото и видео движения...")
+            nv, _ = await asyncio.to_thread(_prepare_video_ref_sync, ref_video, 480, 1280, 30.0)
+            (_, img_uid), (_, vid_uid) = await asyncio.gather(
+                self.upload_media(raw_imgs[0], "mc_char.jpg", _detect_image_mime(raw_imgs[0])[0], "image"),
+                self.upload_media(nv, "mc_motion.mp4", "video/mp4", "video"),
+            )
+            res_low = "1080p" if str(resolution or "").lower() == "1080p" else "720p"
+            body = {
+                "model": api_id,
+                "image_upload_id": img_uid,
+                "video_upload_id": vid_uid,
+                "prompt": prompt_clean[:2500],
+                "direction": "video",
+                "resolution": res_low,
+            }
+            if status_cb:
+                await status_cb(f"Запускаю {model_info.get('name', 'Motion Control')}...")
+            res = await self._api_json("POST", "/api/motion-control-tasks", body, timeout_sec=60)
+            d = res.get("data") or {}
+            tid = str((d[0] if isinstance(d, list) and d else d).get("id") or "").strip()
+            if not tid:
+                raise RuntimeError("Сервер не вернул ID задачи Motion Control.")
+            key = f"vid:{tid}"
+            self._task_meta[key] = {"task_type": "GEN_MOTION_CONTROL"}
+            return key
+
         ref_limit = int(model_info.get("ref_limit") or 30)
         supports_vid = bool(model_info.get("video_ref"))
         supports_aud = bool(model_info.get("audio_ref"))
@@ -599,6 +698,10 @@ class FlyUClient:
         }
         if not (gen_type == "Image2Video" and model_info.get("omit_i2v_ratio")) and req_ar.lower() not in ("auto", "adaptive", ""):
             body["aspect_ratio"] = req_ar
+        if model_info.get("omit_resolution"):
+            body.pop("resolution", None)
+        if not model_info.get("has_audio"):
+            body.pop("generate_audio", None)
 
         if status_cb:
             await status_cb(f"Запускаю генерацию ({model_info.get('name', 'видео')})...")
@@ -612,6 +715,98 @@ class FlyUClient:
         key = f"vid:{tid}"
         self._task_meta[key] = {"task_type": "GEN_VIDEO"}
         return key
+
+    async def create_image_task(
+        self,
+        model_info: dict,
+        prompt: str,
+        ratio: str = "1:1",
+        resolution: str = "1K",
+        ref_images: Optional[List[bytes]] = None,
+        status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
+    ) -> str:
+        api_id = str(model_info.get("api_id") or "GPT Image2.5")
+        prompt_clean = (prompt or "").strip() or "High quality detailed image"
+        raw_imgs = [b for b in (ref_images or []) if b]
+        ref_limit = int(model_info.get("ref_limit") or 0)
+        img_urls: List[str] = []
+        if raw_imgs and ref_limit > 0:
+            ups = await self.upload_images_parallel(raw_imgs[:ref_limit], status_cb=status_cb)
+            img_urls = [u for u, _ in ups]
+
+        gen_type = "i2i" if img_urls else "t2i"
+        req_ar = str(ratio or "1:1").strip()
+        ar_val = "auto" if req_ar.lower() in ("auto", "adaptive", "") else req_ar
+        qual = str(resolution or model_info.get("default_resolution") or "1K").strip().upper()
+        body: Dict[str, Any] = {
+            "gen_type": gen_type,
+            "model_name": api_id,
+            "aspect_ratio": ar_val,
+            "quality": qual,
+            "pic_count": 1,
+            "images": img_urls,
+            "prompt": prompt_clean[:3000],
+            "metadata": {},
+        }
+        if status_cb:
+            await status_cb(f"Запускаю генерацию ({model_info.get('name', 'фото')})...")
+        res = await self._api_json("POST", "/api/generate-image", body, timeout_sec=60)
+        d = res.get("data") or {}
+        if isinstance(d, list):
+            d = d[0] if d else {}
+        tid = str(d.get("id") or "").strip()
+        if not tid:
+            raise RuntimeError("Сервер не вернул ID задачи генерации изображения.")
+        return f"img:{tid}"
+
+    async def create_voice_task(
+        self,
+        model_info: dict,
+        prompt: str,
+        audio_bytes: Optional[bytes] = None,
+        status_cb: Optional[Callable[[str], Awaitable[None]]] = None,
+    ) -> str:
+        api_id = str(model_info.get("api_id") or "minimax speech 2.8 turbo")
+        prompt_clean = (prompt or "").strip()
+        if not prompt_clean:
+            raise RuntimeError("Введите текст для озвучки.")
+
+        input_refs: List[Dict[str, Any]] = []
+        if audio_bytes:
+            if status_cb:
+                await status_cb("Загружаю образец голоса...")
+            mp3_b, _ = await asyncio.to_thread(_prepare_audio_ref_sync, audio_bytes, 30.0)
+            aurl, _ = await self.upload_media(mp3_b, "voice_ref.mp3", "audio/mpeg", "audio")
+            input_refs.append({"audio_url": aurl, "title": "voice_ref.mp3"})
+        else:
+            # Use default system preset voice reference
+            default_ref_url = str(
+                model_info.get("default_voice_ref_url")
+                or f"{self.cdn_url}/preset/voice/seed-tts-2.0/de/de_male_sven_uranus_bigtts.mp3"
+            )
+            input_refs.append({"audio_url": default_ref_url, "title": "studio_voice"})
+
+        body: Dict[str, Any] = {
+            "text": prompt_clean[:3000],
+            "input_references": input_refs,
+            "model_name": api_id,
+            "speed": 1,
+            "volume": 5,
+            "pitch": 0,
+        }
+        if model_info.get("default_speaker"):
+            body["speaker"] = model_info["default_speaker"]
+
+        if status_cb:
+            await status_cb(f"Запускаю озвучку ({model_info.get('name', 'Voice')})...")
+        res = await self._api_json("POST", "/api/tts/generate", body, timeout_sec=60)
+        d = res.get("data") or {}
+        if isinstance(d, list):
+            d = d[0] if d else {}
+        tid = str(d.get("id") or "").strip()
+        if not tid:
+            raise RuntimeError("Сервер не вернул ID задачи озвучки.")
+        return f"tts:{tid}"
 
     async def create_music_task(
         self,
@@ -647,6 +842,36 @@ class FlyUClient:
 
     async def get_task(self, task_id: str) -> Dict[str, Any]:
         tid = str(task_id or "").strip()
+        if tid.startswith("img:"):
+            iid = tid[4:]
+            res = await self._api_json("GET", "/api/ai-images?page=1&page_size=15", timeout_sec=30)
+            items = res.get("data") or []
+            item = next((x for x in items if isinstance(x, dict) and str(x.get("id")) == iid), None)
+            if not item:
+                return {"status": "queued", "progress": 10}
+            st = str(item.get("task_status") or item.get("status") or item.get("provider_status") or "").strip().lower()
+            outs = item.get("output_images") or []
+            if st in ("success", "succeeded", "complete", "completed") and outs:
+                return {"status": "succeeded", "imageUrl": str(outs[0]), "progress": 100}
+            if st in ("failed", "failure", "error", "cancelled", "canceled"):
+                return {"status": "failed", "error": _sanitize_error(str(item.get("error_message") or "Ошибка генерации изображения."))}
+            return {"status": "processing", "progress": 40}
+
+        if tid.startswith("tts:"):
+            aid = tid[4:]
+            res = await self._api_json("GET", "/api/tts/tasks?page=1&page_size=15&selected_status=all", timeout_sec=30)
+            items = res.get("data") or []
+            item = next((x for x in items if isinstance(x, dict) and str(x.get("id")) == aid), None)
+            if not item:
+                return {"status": "queued", "progress": 10}
+            st = str(item.get("task_status") or item.get("status") or item.get("provider_status") or "").strip().lower()
+            aurl = str(item.get("audio_url") or "").strip()
+            if st in ("success", "succeeded", "complete", "completed") and aurl:
+                return {"status": "succeeded", "audioUrl": aurl, "progress": 100}
+            if st in ("failed", "failure", "error", "cancelled", "canceled"):
+                return {"status": "failed", "error": _sanitize_error(str(item.get("error_message") or "Ошибка синтеза речи."))}
+            return {"status": "processing", "progress": 40}
+
         if tid.startswith("mus:"):
             mid = tid[4:]
             res = await self._api_json("GET", "/api/music-tasks?current=1&page_size=15", timeout_sec=30)
