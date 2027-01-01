@@ -45,7 +45,8 @@
     "legig",
     "mrrub1nchik",
     "pepe_support_proxy2027",
-    "kwindaaa"
+    "kwindaaa",
+    "puluhu"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -79,7 +80,8 @@
     8961334800,
     5634161087,
     8143049500,
-    6973764340
+    6973764340,
+    8370764855
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -381,6 +383,14 @@
       "username": "kwindaaa",
       "name": "Cookie",
       "added_at": 1798757646.0991094,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "puluhu": {
+      "user_id": 8370764855,
+      "username": "puluhu",
+      "name": "puluhu",
+      "added_at": 1798815135.4096572,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
