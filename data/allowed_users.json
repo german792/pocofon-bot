@@ -47,7 +47,8 @@
     "pepe_support_proxy2027",
     "kwindaaa",
     "puluhu",
-    "qwertzxp"
+    "qwertzxp",
+    "yasinsholaviieben"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -83,7 +84,8 @@
     8143049500,
     6973764340,
     8370764855,
-    5355053080
+    5355053080,
+    8240079379
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -401,6 +403,14 @@
       "username": "qwertzxp",
       "name": "Максим Шик",
       "added_at": 1798817695.7013662,
+      "added_by": "group_-1004328649380",
+      "role": "user"
+    },
+    "yasinsholaviieben": {
+      "user_id": 8240079379,
+      "username": "yasinsholaviieben",
+      "name": "Какой то даун",
+      "added_at": 1798825665.6330423,
       "added_by": "group_-1004328649380",
       "role": "user"
     }
