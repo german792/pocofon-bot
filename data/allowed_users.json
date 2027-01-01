@@ -49,7 +49,8 @@
     "puluhu",
     "qwertzxp",
     "yasinsholaviieben",
-    "demaai33"
+    "demaai33",
+    "artem_kotelok"
   ],
   "allowed_user_ids": [
     7148172629,
@@ -87,7 +88,8 @@
     8370764855,
     5355053080,
     8240079379,
-    8177720496
+    8177720496,
+    8439618852
   ],
   "allowed_groups": {
     "-1003964049478": {
@@ -421,6 +423,14 @@
       "username": "Demaai33",
       "name": "Dema|ai",
       "added_at": 1798830202.1264095,
+      "added_by": "group_-1003964049478",
+      "role": "user"
+    },
+    "artem_kotelok": {
+      "user_id": 8439618852,
+      "username": "Artem_kotelok",
+      "name": "Дружок/создатель Gwe ai",
+      "added_at": 1798834346.5553458,
       "added_by": "group_-1003964049478",
       "role": "user"
     }
