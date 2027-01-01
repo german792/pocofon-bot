@@ -50,7 +50,7 @@ WATERMARK_PRESETS: Dict[str, Dict[str, Any]] = {
         "label": "🎄 Наша (POCO AI)",
         "short": "POCO AI",
         "desc": "Новогодний POCO AI с шапкой, гирляндой и снегом",
-        "width_scale": 1.35,
+        "width_scale": 2.35,
         "still_ss": "1.95",
         "candidates": [
             "Watermark.webm",
@@ -612,9 +612,9 @@ def calculate_watermark_width(video_w: int, video_h: int, width_scale: float = 1
     """Calculates watermark width proportional to video/image resolution and watermark aspect."""
     # 22% of width for portrait / vertical video, 16% for landscape; scaled for wider banners
     base_ratio = 0.22 if video_h > video_w else 0.16
-    max_ratio = 0.45 if video_h > video_w else 0.34
+    max_ratio = 0.56 if video_h > video_w else 0.42
     ratio = min(max_ratio, base_ratio * max(0.5, float(width_scale or 1.0)))
-    target_w = max(90, int(video_w * ratio))
+    target_w = max(140, int(video_w * ratio))
     if target_w % 2 != 0:
         target_w += 1
     return target_w
