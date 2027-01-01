@@ -35,6 +35,7 @@ from vigoo_client import VigooClient
 from digen_client import DigenClient
 from rolling_client import RollingClient
 from neurona_client import NeuronaClient
+from flyu_client import FlyUClient
 from config import (
     MODELS,
     BASE_DIR,
@@ -242,6 +243,7 @@ class GenerationQueue:
         digen_client: Optional[DigenClient] = None,
         rolling_client: Optional[RollingClient] = None,
         neurona_client: Optional[NeuronaClient] = None,
+        flyu_client: Optional[FlyUClient] = None,
     ):
         self.bot = bot
         self.loremotion_client = loremotion_client or LoreMotionClient()
@@ -260,6 +262,7 @@ class GenerationQueue:
         self.digen_client = digen_client or DigenClient()
         self.rolling_client = rolling_client or RollingClient()
         self.neurona_client = neurona_client or NeuronaClient()
+        self.flyu_client = flyu_client or FlyUClient()
         self.api_client = api_client
         self.v2_client = v2_client
         self.grok_client = grok_client
@@ -393,7 +396,7 @@ class GenerationQueue:
             chips.append(f"{res_part}{job.ratio}")
         elif backend in ("digen_voice", "promptwise_voice", "davinci_voice"):
             chips.append("Голос")
-        elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music"):
+        elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music", "flyu_music"):
             chips.append("Музыка")
         else:
             parts = [dur_label]
@@ -433,7 +436,7 @@ class GenerationQueue:
                 daily_limits.refund_video(job.user_id)
             logger.error(f"Error processing job for user {job.user_id}: {e}", exc_info=True)
             err_safe = re.sub(
-                r"\b(NeuronaClient|RollingClient|DigenClient|VigooClient|SevenArtClient|NereoClient|BeginStudioClient|SeeleClient|AlteredRealityClient|RHStudioClient|YesAndClient|UveraClient|TrycenaClient|art-neurona(?:\.com)?|neurona|rolling(?:\.actor)?|digen|vigoo|7art|genescape|nereo|beginstudio|seeles|alteredreality|yesand|uvera)\b",
+                r"\b(FlyUClient|NeuronaClient|RollingClient|DigenClient|VigooClient|SevenArtClient|NereoClient|BeginStudioClient|SeeleClient|AlteredRealityClient|RHStudioClient|YesAndClient|UveraClient|TrycenaClient|flyu(?:\.ai)?|tools518(?:\.cn)?|art-neurona(?:\.com)?|neurona|rolling(?:\.actor)?|digen|vigoo|7art|genescape|nereo|beginstudio|seeles|alteredreality|yesand|uvera)\b",
                 "сервер",
                 str(e),
                 flags=re.IGNORECASE,
@@ -492,7 +495,7 @@ class GenerationQueue:
             head = f"{ce('cube', '🧊')} <b>{model_name}</b> · создаю 3D-модель"
         elif backend in ("promptwise_voice", "davinci_voice", "digen_voice"):
             head = f"{ce('voice', '🎙')} <b>{model_name}</b> · озвучиваю текст"
-        elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music"):
+        elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music", "flyu_music"):
             is_sfx = model_info.get("audio_type") == "sfx"
             head = f"{ce('mega', '🔊' if is_sfx else '🎵')} <b>{model_name}</b> · {'создаю звуковой эффект' if is_sfx else 'создаю трек'}"
             if job.duration and job.duration > 0:
@@ -537,6 +540,8 @@ class GenerationQueue:
         )
 
     def _get_client_for_backend(self, backend: str):
+        if backend in ("flyu_video", "flyu_music"):
+            return self.flyu_client
         if backend in ("neurona_video", "neurona_image"):
             return self.neurona_client
         if backend in ("rolling_video", "rolling_image"):
@@ -901,7 +906,7 @@ class GenerationQueue:
             return
 
         # --- BRANCH 2: AUDIO GENERATION (Voice TTS / Music / SFX) ---
-        if backend in ("promptwise_voice", "promptwise_audio", "davinci_voice", "davinci_music", "nereo_music", "sevenart_music", "digen_voice"):
+        if backend in ("promptwise_voice", "promptwise_audio", "davinci_voice", "davinci_music", "nereo_music", "sevenart_music", "digen_voice", "flyu_music"):
             audio_type = model_info.get("audio_type") or ("music" if backend in ("davinci_music", "promptwise_audio", "nereo_music", "sevenart_music") else "tts")
             is_sfx = audio_type == "sfx"
             is_music = audio_type == "music"
@@ -1198,7 +1203,67 @@ class GenerationQueue:
         all_refs = job.get_all_ref_images()
 
         try:
-            if backend == "neurona_video":
+            if backend == "flyu_video":
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _fu_v_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=5, elapsed=el, stage=stage_text),
+                    )
+
+                valid_refs = [b for b in all_refs if b]
+                if len(valid_refs) >= 3:
+                    await _fu_v_status(f"Подготавливаю референсы ({len(valid_refs)})...")
+                prepared_refs = (
+                    list(
+                        await asyncio.gather(
+                            *(asyncio.to_thread(image_utils.prepare_user_image, b, job.ratio or "9:16") for b in valid_refs)
+                        )
+                    )
+                    if valid_refs
+                    else []
+                )
+
+                ref_vid = job.ref_video if model_info.get("video_ref") else None
+                aud_b = job.audio_bytes if model_info.get("audio_ref") else None
+
+                task_id = await self.flyu_client.create_video_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration > 0 else int(model_info.get("default_duration") or 5),
+                    resolution=job.resolution or str(model_info.get("default_resolution") or "720p"),
+                    ratio=job.ratio or str(model_info.get("default_ratio") or "9:16"),
+                    generate_audio=job.generate_audio,
+                    ref_images=prepared_refs,
+                    ref_video=ref_vid,
+                    audio_bytes=aud_b,
+                    ref_mode=job.ref_mode,
+                    status_cb=_fu_v_status,
+                )
+
+            elif backend == "flyu_music":
+                submit_start = asyncio.get_event_loop().time()
+
+                async def _fu_m_status(stage_text: str) -> None:
+                    el = max(0, int(asyncio.get_event_loop().time() - submit_start))
+                    await self._update_status(
+                        job,
+                        self._format_progress_message(job, pct=10, elapsed=el, stage=stage_text),
+                    )
+
+                is_inst = (job.music_lyrics_mode == "instrumental")
+                task_id = await self.flyu_client.create_music_task(
+                    model_info=model_info,
+                    prompt=job.prompt,
+                    duration=job.duration if job.duration and job.duration > 0 else 60,
+                    instrumental=is_inst,
+                    lyrics=job.music_lyrics or "",
+                    status_cb=_fu_m_status,
+                )
+
+            elif backend == "neurona_video":
                 submit_start = asyncio.get_event_loop().time()
 
                 async def _nr_v_status(stage_text: str) -> None:
@@ -2305,7 +2370,7 @@ class GenerationQueue:
                 "promptwise_image", "promptwise_voice", "promptwise_audio",
                 "grok", "minimax", "qwen_image", "davinci_image", "davinci_voice", "davinci_music",
                 "yesand_image", "seele_image", "begin_image", "nereo_image", "nereo_music",
-                "sevenart_image", "sevenart_music", "vigoo_image", "digen_image", "digen_voice", "rolling_image", "neurona_image",
+                "sevenart_image", "sevenart_music", "vigoo_image", "digen_image", "digen_voice", "rolling_image", "neurona_image", "flyu_music",
             )
             else 5
         )
@@ -2346,7 +2411,7 @@ class GenerationQueue:
                         },
                         ensure_ascii=False,
                     )
-                elif backend in ("promptwise_voice", "promptwise_audio", "davinci_voice", "davinci_music", "nereo_music", "sevenart_music", "digen_voice"):
+                elif backend in ("promptwise_voice", "promptwise_audio", "davinci_voice", "davinci_music", "nereo_music", "sevenart_music", "digen_voice", "flyu_music"):
                     media_url = (
                         task_info.get("audioUrl")
                         or task_info.get("audio_url")
@@ -2559,7 +2624,7 @@ class GenerationQueue:
                 elif backend in ("promptwise_voice", "davinci_voice", "digen_voice"):
                     pct = min(95, max(25, elapsed * 10))
                     stage = task_info.get("stage", f"Синтез речи ({model_info['name']})...")
-                elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music"):
+                elif backend in ("promptwise_audio", "davinci_music", "nereo_music", "sevenart_music", "flyu_music"):
                     pct = min(95, max(20, elapsed * 4))
                     is_sfx = model_info.get("audio_type") == "sfx"
                     stage = task_info.get("stage", f"{'Генерация звукового эффекта' if is_sfx else 'Генерация музыки'} ({model_info['name']})...")

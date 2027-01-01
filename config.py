@@ -48,35 +48,60 @@ API_GROK_BASE_URL = os.getenv("API_GROK_BASE_URL", "http://49.233.205.130:8006")
 API_MINIMAX_BASE_URL = os.getenv("API_MINIMAX_BASE_URL", "http://120.55.55.62/ecommerce-poster-trio").rstrip("/")
 
 # =====================================================================
-# MODELS — ALL 13 ACTIVE MODELS (6 VIDEO + 7 IMAGE)
+# MODELS — 15 LIVE WORKING MODELS (5 VIDEO + 7 IMAGE + 3 MUSIC)
 # =====================================================================
 MODELS = {
-    # ===================== VIDEO MODELS (6) =====================
-    "neurona_seedance_2_5": {
-        "name": "Seedance 2.5 (4K·30с·Мульти-реф)",
-        "short": "🚀 Seedance 2.5 (4K·30с)",
+    # ===================== VIDEO MODELS (5) =====================
+    "flyu_seedance_2_5": {
+        "name": "Seedance 2.5 (30с·Фото+Видео+Аудио)",
+        "short": "🚀 Seedance 2.5 (30с·Мульти-реф)",
         "category": "video",
-        "backend": "neurona_video",
-        "api_id": "seedance-2.5",
-        "neurona_endpoint": "/generation/seedance",
-        "neurona_task": "reference",
+        "backend": "flyu_video",
+        "api_id": "seedance2.5",
+        "omit_i2v_ratio": True,
         "has_audio": True,
         "multi_ref": True,
-        "support_flf": False,
-        "ref_limit": 10,
+        "support_flf": True,
+        "ref_limit": 30,
         "video_ref": True,
         "video_ref_working": True,
-        "audio_ref": False,
+        "max_ref_video_sec": 30,
+        "audio_ref": True,
         "requires_image": False,
         "durations": list(range(4, 31)),
         "duration_min": 4,
         "duration_max": 30,
         "default_duration": 5,
+        "resolutions": ["480p", "720p", "1080p"],
+        "default_resolution": "720p",
+        "ratios": ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
+        "default_ratio": "9:16",
+        "desc": "Seedance 2.5: 4–30с в 1080p со звуком, 1–2 кадра, до 30 фото-, 10 видео- и 10 аудио-референсов",
+    },
+    "flyu_seedance_2_0": {
+        "name": "Seedance 2.0 (4K·15с·Мульти-реф)",
+        "short": "💎 Seedance 2.0 (4K·15с)",
+        "category": "video",
+        "backend": "flyu_video",
+        "api_id": "seedance2.0",
+        "has_audio": True,
+        "multi_ref": True,
+        "support_flf": True,
+        "ref_limit": 9,
+        "video_ref": True,
+        "video_ref_working": True,
+        "max_ref_video_sec": 15,
+        "audio_ref": True,
+        "requires_image": False,
+        "durations": list(range(4, 16)),
+        "duration_min": 4,
+        "duration_max": 15,
+        "default_duration": 5,
         "resolutions": ["480p", "720p", "1080p", "4K"],
         "default_resolution": "720p",
-        "ratios": ["Auto", "9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
+        "ratios": ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
         "default_ratio": "9:16",
-        "desc": "Seedance 2.5: до 30с в 4K со звуком, до 10 фото-референсов и видео-референс",
+        "desc": "Seedance 2.0: 4–15с до 4K со звуком, 1–2 кадра, до 9 фото-, 3 видео- и 3 аудио-референсов",
     },
     "neurona_seedance_2_5_edit": {
         "name": "Seedance 2.5 Edit (Видео-реф)",
@@ -153,164 +178,142 @@ MODELS = {
         "default_resolution": "1080p",
         "ratios": ["Auto", "9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
         "default_ratio": "Auto",
-        "desc": "Kling v4 V2V Edit: редактирование видео 3–30с в 720p/1080p/4K + до 10 фото-референсов (@Image1..10)",
-    },
-    "neurona_kling_3_omni": {
-        "name": "Kling 3.0 Omni (4K·Видео-реф)",
-        "short": "💎 Kling 3.0 Omni (V2V)",
-        "category": "video",
-        "backend": "neurona_video",
-        "api_id": "kling-3.0-omni",
-        "neurona_endpoint": "/generation/kling-omni",
-        "neurona_video_role": "base_video",
-        "has_audio": True,
-        "multi_ref": True,
-        "support_flf": False,
-        "ref_limit": 4,
-        "video_ref": True,
-        "video_ref_working": True,
-        "audio_ref": False,
-        "requires_image": False,
-        "durations": list(range(3, 16)),
-        "duration_min": 3,
-        "duration_max": 15,
-        "default_duration": 5,
-        "resolutions": ["720p", "1080p", "4K"],
-        "default_resolution": "720p",
-        "ratios": ["Auto"],
-        "default_ratio": "Auto",
-        "desc": "Kling 3.0 Omni: редактирование видео с сохранением монтажа и звука + до 4 фото-референсов",
-    },
-    "neurona_flux_3_video": {
-        "name": "FLUX 3 Video (4K·20с·Звук)",
-        "short": "🌊 FLUX 3 Video (4K·20с)",
-        "category": "video",
-        "backend": "neurona_video",
-        "api_id": "flux-3-video",
-        "neurona_endpoint": "/generation/flux-3-video",
-        "has_audio": True,
-        "multi_ref": False,
-        "support_flf": True,
-        "ref_limit": 2,
-        "video_ref": False,
-        "audio_ref": False,
-        "requires_image": False,
-        "durations": list(range(5, 21)),
-        "duration_min": 5,
-        "duration_max": 20,
-        "default_duration": 5,
-        "resolutions": ["720p", "1080p", "2K", "4K"],
-        "default_resolution": "720p",
-        "ratios": ["Auto", "9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
-        "default_ratio": "9:16",
-        "desc": "FLUX 3 Video: 5–20с до 4K со звуком по тексту или 1–2 кадрам",
+        "desc": "Kling v4 V2V Edit: редактирование видео 3–30с в 720p/1080p/4K + до 10 фото-референсов",
     },
 
     # ===================== IMAGE MODELS (7) =====================
-    "neurona_img_flux_3": {
-        "name": "FLUX 3 Image (4K·10 реф)",
-        "short": "👑 FLUX 3 Image (4K·10 реф)",
+    "rolling_img_seedream_5_lite": {
+        "name": "Seedream 5.0 Lite (4K·14 реф)",
+        "short": "👑 Seedream 5.0 Lite (4K)",
         "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-3-image",
-        "neurona_endpoint": "/generation/flux-3-image",
+        "backend": "rolling_image",
+        "api_id": "bytedance/seedream-5.0-lite",
+        "ref_limit": 14,
+        "min_ref_images": 0,
+        "resolutions": ["2K", "4K"],
+        "default_resolution": "2K",
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "Auto"],
+        "default_ratio": "1:1",
+        "desc": "Seedream 5.0 Lite: до 4K разрешения и до 14 фото-референсов",
+    },
+    "rolling_img_seedream_5_flash": {
+        "name": "Seedream 5.0 Flash (2K·10 реф)",
+        "short": "⚡ Seedream 5.0 Flash (2K)",
+        "category": "image",
+        "backend": "rolling_image",
+        "api_id": "bytedance/seedream-5.0-flash",
         "ref_limit": 10,
         "min_ref_images": 0,
-        "resolutions": ["1K", "1.5K", "2K", "4K"],
-        "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9"],
+        "resolutions": ["1K", "2K"],
+        "default_resolution": "2K",
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "Auto"],
         "default_ratio": "1:1",
-        "desc": "FLUX 3 Image: генерация и редактирование до 4K и до 10 фото-референсов",
+        "desc": "Seedream 5.0 Flash: быстрая генерация и редактирование до 2K и до 10 фото",
     },
-    "neurona_img_flux_2_pro": {
-        "name": "FLUX.2 Pro (8 реф)",
-        "short": "🌊 FLUX.2 Pro (8 реф)",
+    "rolling_img_seedream_5_5": {
+        "name": "Seedream 5.5 (2K·10 реф)",
+        "short": "💎 Seedream 5.5 (2K)",
         "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-2-pro",
-        "neurona_endpoint": "/generation/flux-2",
-        "ref_limit": 8,
+        "backend": "rolling_image",
+        "api_id": "bytedance/seedream-5.5",
+        "ref_limit": 10,
+        "min_ref_images": 0,
+        "resolutions": ["1K", "2K"],
+        "default_resolution": "2K",
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "Auto"],
+        "default_ratio": "1:1",
+        "desc": "Seedream 5.5: новое поколение фотореализма до 2K и до 10 фото-референсов",
+    },
+    "rolling_img_nano_banana_3": {
+        "name": "Nano Banana 3 (4K·14 реф)",
+        "short": "🍌 Nano Banana 3 (4K)",
+        "category": "image",
+        "backend": "rolling_image",
+        "api_id": "google/gemini-nano-banana-3",
+        "ref_limit": 14,
+        "min_ref_images": 0,
+        "resolutions": ["1K", "2K", "4K"],
+        "default_resolution": "2K",
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9", "Auto"],
+        "default_ratio": "1:1",
+        "desc": "Nano Banana 3: флагман до 4K, идеальный текст и до 14 фото-референсов",
+    },
+    "rolling_img_gemini_3_pro": {
+        "name": "Gemini 3 Pro Image (4K·14 реф)",
+        "short": "🌟 Gemini 3 Pro Image (4K)",
+        "category": "image",
+        "backend": "rolling_image",
+        "api_id": "google/gemini-3-pro-image",
+        "ref_limit": 14,
+        "min_ref_images": 0,
+        "resolutions": ["1K", "2K", "4K"],
+        "default_resolution": "2K",
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9", "Auto"],
+        "default_ratio": "1:1",
+        "desc": "Gemini 3 Pro Image: студийная точность до 4K и до 14 фото-референсов",
+    },
+    "rolling_img_gpt_2_6_flare": {
+        "name": "GPT Image 2.6 Flare (10 реф)",
+        "short": "🤖 GPT Image 2.6 Flare",
+        "category": "image",
+        "backend": "rolling_image",
+        "api_id": "openai/gpt-image-2.6-flare-rev",
+        "ref_limit": 10,
         "min_ref_images": 0,
         "resolutions": ["1K"],
         "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "21:9"],
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "Auto"],
         "default_ratio": "1:1",
-        "desc": "FLUX.2 Pro: реалистичная генерация и редактирование до 8 фото-референсов",
+        "desc": "GPT Image 2.6 Flare: яркий стиль, точный промпт и до 10 фото-референсов",
     },
-    "neurona_img_flux_2_max": {
-        "name": "FLUX.2 Max (8 реф)",
-        "short": "💎 FLUX.2 Max (8 реф)",
+    "rolling_img_gpt_2_6_sunburst": {
+        "name": "GPT Image 2.6 Sunburst (10 реф)",
+        "short": "☀️ GPT Image 2.6 Sunburst",
         "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-2-max",
-        "neurona_endpoint": "/generation/flux-2",
-        "ref_limit": 8,
+        "backend": "rolling_image",
+        "api_id": "openai/gpt-image-2.6-sunburst-rev",
+        "ref_limit": 10,
         "min_ref_images": 0,
         "resolutions": ["1K"],
         "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "21:9"],
+        "ratios": ["1:1", "9:16", "16:9", "3:4", "4:3", "Auto"],
         "default_ratio": "1:1",
-        "desc": "FLUX.2 Max: максимальное сохранение лица и деталей до 8 фото-референсов",
+        "desc": "GPT Image 2.6 Sunburst: фотореализм, дизайн и до 10 фото-референсов",
     },
-    "neurona_img_flux_2_flex": {
-        "name": "FLUX.2 Flex (8 реф)",
-        "short": "🎛 FLUX.2 Flex (8 реф)",
-        "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-2-flex",
-        "neurona_endpoint": "/generation/flux-2",
-        "ref_limit": 8,
-        "min_ref_images": 0,
-        "resolutions": ["1K"],
-        "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "21:9"],
-        "default_ratio": "1:1",
-        "desc": "FLUX.2 Flex: точная стилизация и контроль до 8 фото-референсов",
+
+    # ===================== MUSIC MODELS (3) =====================
+    "flyu_suno_v6": {
+        "name": "Suno v6 (Музыка)",
+        "short": "🎵 Suno v6",
+        "category": "music",
+        "backend": "flyu_music",
+        "api_id": "suno v6",
+        "audio_type": "music",
+        "durations": [30, 60, 120, 180],
+        "default_duration": 60,
+        "desc": "Suno v6: генерация полноценных песен и инструментальных треков",
     },
-    "neurona_img_kontext_pro": {
-        "name": "FLUX.1 Kontext Pro (4 реф)",
-        "short": "🎨 FLUX.1 Kontext Pro",
-        "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-kontext-pro",
-        "neurona_endpoint": "/generation/flux-kontext",
-        "ref_limit": 4,
-        "min_ref_images": 0,
-        "resolutions": ["1K"],
-        "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "21:9"],
-        "default_ratio": "1:1",
-        "desc": "FLUX.1 Kontext Pro: контекстное редактирование до 4 фото-референсов",
+    "flyu_suno_v6_wild": {
+        "name": "Suno v6 Wild (Экспериментальная)",
+        "short": "🎸 Suno v6 Wild",
+        "category": "music",
+        "backend": "flyu_music",
+        "api_id": "suno v6-wild",
+        "audio_type": "music",
+        "durations": [30, 60, 120, 180],
+        "default_duration": 60,
+        "desc": "Suno v6 Wild: креативная генерация треков с необычными аранжировками",
     },
-    "neurona_img_kontext_max": {
-        "name": "FLUX.1 Kontext Max (4 реф)",
-        "short": "✨ FLUX.1 Kontext Max",
-        "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-kontext-max",
-        "neurona_endpoint": "/generation/flux-kontext",
-        "ref_limit": 4,
-        "min_ref_images": 0,
-        "resolutions": ["1K"],
-        "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "21:9"],
-        "default_ratio": "1:1",
-        "desc": "FLUX.1 Kontext Max: максимальное качество контекстного редактирования до 4 фото",
-    },
-    "neurona_img_flux_1_1_pro": {
-        "name": "FLUX 1.1 Pro (T2I)",
-        "short": "🖼 FLUX 1.1 Pro",
-        "category": "image",
-        "backend": "neurona_image",
-        "api_id": "flux-pro-1.1",
-        "neurona_endpoint": "/generation/flux-pro",
-        "ref_limit": 0,
-        "min_ref_images": 0,
-        "resolutions": ["1K"],
-        "default_resolution": "1K",
-        "ratios": ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "21:9"],
-        "default_ratio": "1:1",
-        "desc": "FLUX 1.1 Pro: классическая генерация изображений с нуля по тексту",
+    "flyu_suno_v6_mini": {
+        "name": "Suno v6 Mini (Быстрая)",
+        "short": "⚡ Suno v6 Mini",
+        "category": "music",
+        "backend": "flyu_music",
+        "api_id": "suno v6-mini",
+        "audio_type": "music",
+        "durations": [30, 60, 120],
+        "default_duration": 30,
+        "desc": "Suno v6 Mini: быстрая генерация музыки и битов",
     },
 }
 
@@ -340,9 +343,9 @@ VIDEO_REF_MODEL_KEYS = [
     if v.get("category") == "video" and v.get("video_ref") and v.get("video_ref_working", True) and not v.get("hidden")
 ]
 DEFAULT_VIDEO_REF_MODEL = (
-    "neurona_seedance_2_5"
-    if "neurona_seedance_2_5" in VIDEO_REF_MODEL_KEYS
-    else (VIDEO_REF_MODEL_KEYS[0] if VIDEO_REF_MODEL_KEYS else "neurona_seedance_2_5")
+    "flyu_seedance_2_5"
+    if "flyu_seedance_2_5" in VIDEO_REF_MODEL_KEYS
+    else (VIDEO_REF_MODEL_KEYS[0] if VIDEO_REF_MODEL_KEYS else "flyu_seedance_2_5")
 )
 IMAGE_MODEL_KEYS = [
     k for k, v in MODELS.items()
@@ -352,10 +355,13 @@ SEELE_ENABLE_3D = False
 MODEL_3D_KEYS = []
 TEXT_MODEL_KEYS = []
 VOICE_MODEL_KEYS = []
-MUSIC_MODEL_KEYS = []
+MUSIC_MODEL_KEYS = [
+    k for k, v in MODELS.items()
+    if v.get("category") == "music" and not v.get("hidden")
+]
 
 VOICE_MODEL_KEY = ""
-MUSIC_MODEL_KEY = ""
+MUSIC_MODEL_KEY = MUSIC_MODEL_KEYS[0] if MUSIC_MODEL_KEYS else ""
 MOTION_MODEL_KEY = ""
 MOTION_MODEL_KEYS = []
 
@@ -365,17 +371,17 @@ VOICES = [
 DEFAULT_VOICE_ID = VOICES[0]["id"]
 
 MUSIC_GENRES = [{"key": "", "label": "Авто"}]
-MUSIC_DURATIONS = [{"key": "30", "label": "30с"}]
+MUSIC_DURATIONS = [{"key": "30", "label": "30с"}, {"key": "60", "label": "60с"}, {"key": "120", "label": "2 мин"}, {"key": "180", "label": "3 мин"}]
 MUSIC_MOODS = [{"key": "", "label": "Авто"}]
 MUSIC_THEMES = [{"key": "", "label": "Авто"}]
 
-DEFAULT_MODEL = "neurona_seedance_2_5"
-DEFAULT_IMAGE_MODEL = "neurona_img_flux_3"
+DEFAULT_MODEL = "flyu_seedance_2_5"
+DEFAULT_IMAGE_MODEL = "rolling_img_seedream_5_lite"
 DEFAULT_3D_MODEL = ""
 DEFAULT_TEXT_MODEL = ""
 DEFAULT_DURATION = 5
 DEFAULT_RESOLUTION = "720p"
-DEFAULT_IMAGE_RESOLUTION = "1K"
+DEFAULT_IMAGE_RESOLUTION = "2K"
 DEFAULT_RATIO = "9:16"
 DEFAULT_IMAGE_RATIO = "1:1"
 DEFAULT_AUDIO = True
@@ -383,7 +389,7 @@ DEFAULT_AUDIO = True
 MAX_CONCURRENT_JOBS = int(os.getenv("MAX_CONCURRENT_JOBS", "5"))
 
 DURATION_OPTIONS = list(range(3, 31))
-RESOLUTION_OPTIONS = ["480p", "720p", "1080p", "2K", "4K"]
-IMAGE_RESOLUTION_OPTIONS = ["1K", "1.5K", "2K", "4K"]
+RESOLUTION_OPTIONS = ["480p", "720p", "1080p", "4K"]
+IMAGE_RESOLUTION_OPTIONS = ["1K", "2K", "4K"]
 RATIO_OPTIONS = ["Auto", "9:16", "16:9", "1:1", "4:3", "3:4", "21:9"]
-IMAGE_RATIO_OPTIONS = ["Auto", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9"]
+IMAGE_RATIO_OPTIONS = ["1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9", "Auto"]

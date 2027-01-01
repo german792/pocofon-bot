@@ -89,6 +89,7 @@ from vigoo_client import VigooClient
 from digen_client import DigenClient
 from rolling_client import RollingClient
 from neurona_client import NeuronaClient
+from flyu_client import FlyUClient
 from queue_worker import GenerationQueue, GenerationJob
 from watermark_utils import extract_frame_from_video, extract_audio_from_video, overlay_grid_video
 
@@ -2197,6 +2198,9 @@ async def handle_set_token(message: Message, command: CommandObject, queue: Gene
         queue.ar_client.update_credentials(first_tok, tokens[1].strip())
         queue.begin_client.update_credentials(first_tok, tokens[1].strip())
         label = "Account (email + password)"
+    elif "sb-auth-flyu" in raw:
+        queue.flyu_client.update_token(raw)
+        label = "Studio Session (auto-refresh)"
     elif "auth-token" in raw or first_tok.startswith("base64-"):
         queue.yesand_client.update_tokens(cookie=raw)
         label = "Studio (cookie)"
@@ -7285,6 +7289,7 @@ async def main():
     digen_client = DigenClient()
     rolling_client = RollingClient()
     neurona_client = NeuronaClient()
+    flyu_client = FlyUClient()
     queue = GenerationQueue(
         bot=bot,
         loremotion_client=loremotion_client,
@@ -7303,6 +7308,7 @@ async def main():
         digen_client=digen_client,
         rolling_client=rolling_client,
         neurona_client=neurona_client,
+        flyu_client=flyu_client,
     )
 
     dp["queue"] = queue
