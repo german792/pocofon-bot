@@ -610,15 +610,15 @@ async def get_media_dimensions(file_path: Path) -> Tuple[int, int]:
 
 def calculate_watermark_width(video_w: int, video_h: int, width_scale: float = 1.0) -> int:
     """Calculates watermark width proportional to video/image resolution and watermark aspect."""
-    # Bold on portrait (9:16), compact and unobtrusive on landscape (16:9)
+    # Compact and well-proportioned across portrait (9:16), landscape (16:9), and square (1:1)
     if video_h > video_w:
-        base_ratio, max_ratio = 0.22, 0.56
+        base_ratio, max_ratio = 0.12, 0.28
     elif video_w > video_h:
-        base_ratio, max_ratio = 0.095, 0.23
+        base_ratio, max_ratio = 0.073, 0.17
     else:
-        base_ratio, max_ratio = 0.14, 0.34
+        base_ratio, max_ratio = 0.095, 0.22
     ratio = min(max_ratio, base_ratio * max(0.5, float(width_scale or 1.0)))
-    target_w = max(120, int(video_w * ratio))
+    target_w = max(100, int(video_w * ratio))
     if target_w % 2 != 0:
         target_w += 1
     return target_w
