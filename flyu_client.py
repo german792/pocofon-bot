@@ -172,6 +172,8 @@ def _sanitize_error(msg: str) -> str:
     """Clean server errors without leaking provider names or internal URLs."""
     s = str(msg or "").strip()
     low = s.lower()
+    if any(k in low for k in ("authentication required", "not authenticated", "jwt expired", "invalid refresh token", "session expired")):
+        return "Сессия на сервере истекла. Администратору нужно обновить токен (/settoken)."
     if any(k in low for k in ("unauthorized", "401", "authentication failed", "token is unusable", "not active")):
         return "Этот канал на сервере временно недоступен. Попробуйте выбрать другую модель."
     if any(k in low for k in ("insufficient", "not enough credit", "balance", "credit")):
@@ -236,8 +238,11 @@ def _encode_supabase_cookie(session_obj: Dict[str, Any], cookie_name: str = "sb-
     return "; ".join(parts)
 
 
+SESSION_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".flyu_session.json")
+
+
 class FlyUClient:
-    """Async multi-model client with 24/7 automatic Supabase JWT refresh, R2 presigned uploads, and polling."""
+    """Async multi-model client with 24/7 automatic Supabase JWT refresh, GitHub Secrets sync, R2 presigned uploads, and polling."""
 
     def __init__(
         self,
@@ -262,10 +267,99 @@ class FlyUClient:
         self._task_meta: Dict[str, Dict[str, Any]] = {}
 
         raw_init = (cookie or os.getenv("FLYU_COOKIE") or "").strip().strip("'\"")
-        if raw_init:
-            self.update_token(raw_init)
+        cached_cookie = self._load_cached_cookie()
+        chosen = raw_init
+        if cached_cookie:
+            p_env = _parse_supabase_cookie(raw_init) if raw_init else {}
+            p_cache = _parse_supabase_cookie(cached_cookie)
+            if float(p_cache.get("expires_at") or 0) > float(p_env.get("expires_at") or 0):
+                chosen = cached_cookie
+        if chosen:
+            self.update_token(chosen, persist=False)
 
-    def update_token(self, raw_cookie: str) -> None:
+    def _load_cached_cookie(self) -> str:
+        try:
+            if os.path.exists(SESSION_CACHE_FILE):
+                with open(SESSION_CACHE_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and data.get("cookie"):
+                    return str(data["cookie"]).strip()
+        except Exception:
+            pass
+        return ""
+
+    def _persist_session(self) -> None:
+        """Save rotated Supabase cookie locally and sync to GitHub Actions Secrets so 24/7 restarts never reuse an old RT."""
+        if not self._cookie_header:
+            return
+        try:
+            with open(SESSION_CACHE_FILE, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "cookie": self._cookie_header,
+                        "expires_at": self._expires_at,
+                        "updated_at": int(time.time()),
+                    },
+                    f,
+                    indent=2,
+                )
+        except Exception:
+            pass
+        self._sync_cookie_to_github_async(self._cookie_header)
+
+    def _sync_cookie_to_github_async(self, cookie_val: str) -> None:
+        gh_pat = (os.getenv("GH_PAT") or "").strip()
+        if not gh_pat or not cookie_val:
+            return
+        repos: List[str] = []
+        primary = (os.getenv("GITHUB_REPOSITORY") or "german792/pocofon-bot2").strip()
+        for r in (primary, "german792/pocofon-bot2", "german792/pocofon-bot"):
+            if r and r not in repos:
+                repos.append(r)
+
+        import threading
+
+        def _worker() -> None:
+            try:
+                import urllib.request
+                from nacl import encoding as nacl_encoding, public as nacl_public
+
+                headers = {
+                    "Authorization": f"Bearer {gh_pat}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "poco-bot-session-sync",
+                }
+                for gh_repo in repos:
+                    try:
+                        pk_req = urllib.request.Request(
+                            f"https://api.github.com/repos/{gh_repo}/actions/secrets/public-key",
+                            headers=headers,
+                        )
+                        with urllib.request.urlopen(pk_req, timeout=10) as r:
+                            pk = json.loads(r.read().decode("utf-8"))
+                        pub_key = nacl_public.PublicKey(pk["key"].encode("utf-8"), nacl_encoding.Base64Encoder())
+                        sealed = nacl_public.SealedBox(pub_key).encrypt(cookie_val.encode("utf-8"))
+                        payload = json.dumps({
+                            "encrypted_value": base64.b64encode(sealed).decode("utf-8"),
+                            "key_id": pk["key_id"],
+                        }).encode("utf-8")
+                        put_req = urllib.request.Request(
+                            f"https://api.github.com/repos/{gh_repo}/actions/secrets/FLYU_COOKIE",
+                            data=payload,
+                            method="PUT",
+                            headers={**headers, "Content-Type": "application/json"},
+                        )
+                        with urllib.request.urlopen(put_req, timeout=10):
+                            pass
+                        logger.info(f"[studio] synced rotated session cookie to GitHub Secrets ({gh_repo}).")
+                    except Exception as repo_err:
+                        logger.debug(f"[studio] GitHub Secrets sync skipped for {gh_repo}: {repo_err}")
+            except Exception as e:
+                logger.warning(f"[studio] GitHub Secrets sync failed: {e}")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def update_token(self, raw_cookie: str, persist: bool = True) -> None:
         s = (raw_cookie or "").strip().strip("'\"")
         if not s:
             return
@@ -278,6 +372,8 @@ class FlyUClient:
         else:
             self._cookie_header = s
         self._upload_cache.clear()
+        if persist:
+            self._persist_session()
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -336,7 +432,8 @@ class FlyUClient:
                             self._refresh_token = str(new_sess.get("refresh_token") or self._refresh_token)
                             self._expires_at = float(new_sess.get("expires_at") or (time.time() + int(new_sess.get("expires_in") or 3600)))
                             self._cookie_header = _encode_supabase_cookie(new_sess)
-                            logger.info("[studio] auto-refreshed Supabase session token successfully.")
+                            self._persist_session()
+                            logger.info("[studio] auto-refreshed Supabase session token and synced to secrets.")
                             return
                     logger.warning(f"[studio] Supabase refresh returned HTTP {resp.status}")
             except Exception as e:
@@ -395,7 +492,8 @@ class FlyUClient:
                         raise RuntimeError(f"Сервер генерации временно перегружен (HTTP {resp.status}).")
                     if resp.status >= 400 or (isinstance(data, dict) and int(data.get("status") or 200) >= 400):
                         msg = (data.get("message") or data.get("error") or f"HTTP {resp.status}") if isinstance(data, dict) else str(data)
-                        if "unauthorized" in str(msg).lower() and attempt == 1 and self._refresh_token:
+                        low_msg = str(msg).lower()
+                        if any(k in low_msg for k in ("unauthorized", "authentication required", "not authenticated", "jwt expired")) and attempt == 1 and self._refresh_token:
                             await self._ensure_fresh_session(force=True)
                             continue
                         raise RuntimeError(_sanitize_error(str(msg)))
